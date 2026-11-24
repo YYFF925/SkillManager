@@ -203,7 +203,10 @@ hermes-identity/
 
 default 档案即 `<Hermes 根>/skills` 目录。表示「已安装进 Hermes」的部署记录有两种等价写法：`hermes:default`
 与 Agent 目标 `agent:hermes`（`Target::HermesDefault` 在 Agent 维度就是 `hermes`，两者解析到同一目录，见
-`crates/core/src/deploy/targets.rs`）。各档案共用一份候选池：龙虾库中以上述任一写法记录的技能，按技能名去重；
+`crates/core/src/deploy/targets.rs`）。`<Hermes 根>` 按 `HERMES_HOME` 环境变量与平台默认解析（非 Windows `~/.hermes`，
+Windows `%LOCALAPPDATA%\hermes`）；名单中 Hermes 的 `detectPath` / `skillPath` 不参与解析。两种写法在候选池里等价，
+但部署记录仍按目标字符串各存一套：本机技能列表（`LocalSkillService`）精确匹配目标，同一技能从技能库部署（记为
+`agent:hermes`）后在「Hermes 档案」页（`hermes:default` 视角）显示为未受管。各档案共用一份候选池：龙虾库中以上述任一写法记录的技能，按技能名去重；
 default 是否已安装以该目录下实际存在技能目录为准，不要求特定记录名。具名档案启用在该档案 `skills/<名>` 写入独立实体拷贝（不是符号链接），并登记本行；禁用删除该拷贝与本行，不改 default 目录。库内容经 `deploy sync` 更新 default 后，刷新未相对库内容改动的档案拷贝（保留 `.usage.json`），已改动的拷贝默认跳过（FR-026）。
 
 ### 2.3 `agents` — 本机 Agent 配置
@@ -259,7 +262,7 @@ default 是否已安装以该目录下实际存在技能目录为准，不要求
 
 - `shared_dir` 是运行时派生的只读值，不是 SQLite 设置键：`settings get shared_dir` 返回按系统用户主目录解析的 `.agents/skills`；GUI 同源展示，不提供写入或清除入口，不读取旧路径设置。
 - **不再保留**"自定义日志目录"配置：无写入点也无实际需要，日志固定落在 `<state-dir>/logs`。
-- **Hermes 根不做可写设置键**：按 `HERMES_HOME` 环境变量与平台默认解析（`~/.hermes`）；另设一份可写配置会与 Hermes 自身的定位规则分叉。当前实现的 `hermes_root` 键随本次清理移除。
+- **Hermes 根不做可写设置键**：按 `HERMES_HOME` 环境变量与平台默认解析（非 Windows `~/.hermes`，Windows `%LOCALAPPDATA%\hermes`）；另设一份可写配置会与 Hermes 自身的定位规则分叉。当前实现的 `hermes_root` 键随本次清理移除。
 - 未设置的键读取返回 `None`，不以空字符串冒充；`settings get` 输出当前**生效值**（含默认值推导）。
 
 **GUI 自动上传的既有确认（T050 落定）**——设置键 `git_auto_push`：

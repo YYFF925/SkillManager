@@ -25,6 +25,7 @@ pub struct AgentEntry {
     /// 相对用户 home 的技能目录。
     pub skill_path: String,
     /// 相对 home 的安装检测线索；与技能目录分开。
+    /// Hermes 例外：它的根按 Hermes 自身规则解析，不用这个值（见 [`AgentEntry::detect_dir`]）。
     pub detect_path: String,
     /// 项目级技能路径资料；仅作配置保留，不启用项目技能管理。
     pub project_skill_path: Option<String>,
@@ -49,12 +50,25 @@ impl AgentEntry {
 
     /// 本机技能目录（未考虑用户覆盖）。
     pub fn default_skills_dir(&self, home: &Path) -> PathBuf {
-        home.join(&self.skill_path)
+        // default 档案就是 Hermes 根自身。
+        match self.hermes_root(home) {
+            Some(root) => root.join("skills"),
+            None => home.join(&self.skill_path),
+        }
     }
 
     /// 安装检测目录。
     pub fn detect_dir(&self, home: &Path) -> PathBuf {
-        home.join(&self.detect_path)
+        match self.hermes_root(home) {
+            Some(root) => root,
+            None => home.join(&self.detect_path),
+        }
+    }
+
+    /// Hermes 的根按 Hermes 自身规则解析（`HERMES_HOME` 环境变量 → 平台默认；Windows 不在用户目录下）。
+    /// 名单里的 `detectPath` / `skillPath` 只是非 Windows 的默认值，不能当作它的位置。
+    fn hermes_root(&self, home: &Path) -> Option<PathBuf> {
+        (self.key == "hermes").then(|| crate::hermes::hermes_home(home))
     }
 
     /// 检测线索是否存在（纯路径存在性判断，不查进程）。
@@ -224,9 +238,8 @@ impl<'a> TargetResolver<'a> {
                 let entry = self.catalog.get("hermes").ok_or_else(|| {
                     CoreError::InvalidTarget("内置名单缺少 hermes".to_string())
                 })?;
-                // 与 `HermesService` 同源：根按 `HERMES_HOME` 环境变量与平台默认解析，
-                // 目标目录为 `<根>/skills`（default 档案就是根自身）。
-                let skills = crate::hermes::hermes_home(&self.home).join("skills");
+                // default 档案就是 Hermes 根自身，目标目录为 `<根>/skills`（解析见 `AgentEntry`）。
+                let skills = entry.default_skills_dir(&self.home);
                 Ok(TargetResolution {
                     target: target.as_str(),
                     label: "Hermes default 档案".to_string(),
@@ -290,6 +303,29 @@ pub fn parse_target_arg(raw: &str) -> Result<Target> {
 mod tests {
     use super::*;
 
+    /// 环境变量是进程级状态：涉及 `HERMES_HOME` 的用例共用一把锁串行。
+    static HERMES_HOME_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// 临时把 `HERMES_HOME` 指到给定目录，Drop 时恢复原值。
+    struct HermesHomeEnv(Option<std::ffi::OsString>);
+
+    impl HermesHomeEnv {
+        fn set(path: &Path) -> Self {
+            let previous = std::env::var_os("HERMES_HOME");
+            unsafe { std::env::set_var("HERMES_HOME", path) };
+            Self(previous)
+        }
+    }
+
+    impl Drop for HermesHomeEnv {
+        fn drop(&mut self) {
+            match &self.0 {
+                Some(value) => unsafe { std::env::set_var("HERMES_HOME", value) },
+                None => unsafe { std::env::remove_var("HERMES_HOME") },
+            }
+        }
+    }
+
     #[test]
     fn catalog_covers_all_53_builtin_agents() {
         let catalog = AgentCatalog::embedded();
@@ -302,7 +338,10 @@ mod tests {
 
     #[test]
     fn detection_is_path_existence_only() {
+        let _lock = HERMES_HOME_LOCK.lock().unwrap();
         let home = tempfile::TempDir::new().unwrap();
+        // Hermes 的根不随 home（Windows 默认在 %LOCALAPPDATA%），单独指到一个不存在的目录。
+        let _env = HermesHomeEnv::set(&home.path().join("hermes-root"));
         let catalog = AgentCatalog::embedded();
         let resolver = TargetResolver::new(home.path(), catalog);
         assert!(resolver.detected().is_empty());
@@ -311,6 +350,37 @@ mod tests {
         let detected = resolver.detected();
         assert_eq!(detected.len(), 1);
         assert_eq!(detected[0].key, "codex");
+    }
+
+    #[test]
+    fn hermes_entry_follows_hermes_root() {
+        let _lock = HERMES_HOME_LOCK.lock().unwrap();
+        let home = tempfile::TempDir::new().unwrap();
+        let root = home.path().join("hermes-root");
+        let _env = HermesHomeEnv::set(&root);
+        let catalog = AgentCatalog::embedded();
+        let resolver = TargetResolver::new(home.path(), catalog);
+        let hermes = catalog.get("hermes").unwrap();
+        let skills = root.join("skills");
+
+        assert!(!hermes.detected(home.path()));
+        assert_eq!(hermes.detect_dir(home.path()), root);
+        assert_eq!(hermes.default_skills_dir(home.path()), skills);
+        assert_eq!(resolver.agent_skills_dir("hermes").unwrap(), skills);
+        for target in [
+            Target::HermesDefault,
+            Target::Agent { key: "hermes".to_string() },
+        ] {
+            assert_eq!(resolver.resolve(&target).unwrap().path, skills.display().to_string());
+        }
+
+        std::fs::create_dir_all(&root).unwrap();
+        let detected: Vec<&str> = resolver
+            .detected()
+            .iter()
+            .map(|entry| entry.key.as_str())
+            .collect();
+        assert_eq!(detected, ["hermes"]);
     }
 
     #[test]

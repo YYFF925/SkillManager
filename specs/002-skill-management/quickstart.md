@@ -207,6 +207,16 @@ skill-manager skill update code/skill-manager-maintenance
 | 6.23 | 部署后手改副本，再 `skill archive add` | 退出非零，库内条目仍在原处，副本保留，归档目录未出现该项（FR-060） |
 | 6.24 | 设置页「全局配置」点击「查看归档」，还原一项、删除一项（删除需确认） | 弹出归档管理；还原后技能回到库列表；删除后归档中消失（FR-056/060） |
 
+## M6 补充六 — Hermes 根目录统一解析（2026-11-24）
+
+对应 spec.md FR-026 / US8-7；实施见 tasks.md Phase 25，结果见 `checklists/m6-report.md` 第二十五节。CLI 场景使用隔离的本机状态目录，不部署、不改动真实 Hermes 根。
+
+| # | 操作 | 预期 |
+|---|---|---|
+| 6.25 | Windows（Hermes 装在 `%LOCALAPPDATA%\hermes`，未设 `HERMES_HOME`）：`agent detect --json`；打开设置页「支持的 Agent」与侧栏龙虾 Agent 分组 | Hermes 为已检测，`skills_dir` 与 `skills_dir_default` 为 `%LOCALAPPDATA%\hermes\skills`，`instructions_target` 为 `%LOCALAPPDATA%\hermes\AGENTS.md`；侧栏出现「Hermes Agent」（FR-026、US8-7） |
+| 6.26 | 设 `HERMES_HOME=<任意目录>` 后依次执行 `agent detect --json`、`agent local-skills hermes --json`、`hermes profiles --json` | 三者使用同一根；`agent:hermes` 与 `hermes:default` 的技能目录相同；根目录不存在时 Hermes 未检测 |
+| 6.27 | macOS / Linux 未设 `HERMES_HOME` 时执行 `agent detect --json` | 与改动前一致：检测目录 `~/.hermes`，技能目录 `~/.hermes/skills` |
+
 ## 自动化与人工分工
 
 - M1~M3 的 CLI 场景（1.4~1.8、2.x 命令部分、3.x）纳入集成测试（`tests/`，cargo test 驱动 CLI 断言 JSON 输出与文件系统结果）；

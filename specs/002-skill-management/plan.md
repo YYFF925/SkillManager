@@ -317,3 +317,11 @@ CLI 的手动检查由 `skill check --all`、`sync pull`、`tool check --all` �
 - 库内 `hermes-identity/global.md` 与 `<档案id>.md` 为唯一真值，随 SkillManagerVault 同步。拼接复用指令四态，顺序为「专属在前、全局在后」。保存或拉取源变化后无条件覆盖本机全部已发现档案的 `SOUL.md`（tmp+rename），含第一次写入与空合成。
 - CLI `hermes identity get|set|distribute`，Host `hermes_identity_*`；桌面走 `host_invoke`。GUI 入口在 Hermes 档案页「SOUL」，布局克隆指令编辑器；单保存写入本次已加载的全部草稿，不只当前可见档案。
 - 不做：档案生命周期、显示名编辑、`config.yaml` / `agent.system_prompt` / 项目 `AGENTS.md`、磁盘冲突检测、从现网 SOUL 导入。档案选择显示名读取链保持 `profile.yaml` title → `SOUL.md` 首标题 → 目录 id。
+
+## Hermes 根目录统一解析（2026-11-24）
+
+对应 spec.md FR-026 / US8-7；实施见 tasks.md Phase 25。两台 Windows 机器的调查回执见 [2026-11-24-hermes-windows-root-receipt.md](../../docs/tasks/2026-11-24-hermes-windows-root-receipt.md)。
+
+- **问题**：内置名单里 Hermes 项的 `detectPath` / `skillPath` 写死 `.hermes`，而 Hermes 自身按 `HERMES_HOME` → 平台默认定位（Windows 自 v2026.6.5 起为 `%LOCALAPPDATA%\hermes`）。两条解析链在非 Windows 上结果相同，在 Windows 上分叉：Hermes 不在 `.hermes` 的机器识别不到它；靠手工目录联接让两处指向同一批文件的机器则技能目录显示为联接目标，与「Hermes 档案」页的根不同。
+- **修正**：`AgentEntry::detect_dir` / `default_skills_dir` 对 Hermes 改走 `hermes_home()`，`Target::HermesDefault` 复用同一解析。检测目录、技能目录、指令目标与档案页同根；名单字段对 Hermes 只是非 Windows 的默认值，不再作为位置依据。不做旧布局回退。
+- **不在本次范围**：`agent:hermes` 与 `hermes:default` 仍按目标字符串各存一套部署记录（`LocalSkillService` 精确匹配），同一技能在「Hermes Agent」页与「Hermes 档案」页的受管理状态互不相干，见 data-model.md 2.2。

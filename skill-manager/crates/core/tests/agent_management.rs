@@ -92,7 +92,11 @@ fn detection_reads_existence_without_writing_state() {
     let service = env.config();
     let all = service.list().unwrap();
     assert_eq!(all.len(), 53);
-    assert!(all.iter().all(|view| !view.detected));
+    // Hermes 的检测目录随 Hermes 根（`HERMES_HOME` → 平台默认），不随这个临时 home；其规则见 `deploy::targets` 的测试。
+    assert!(all
+        .iter()
+        .filter(|view| view.key != "hermes")
+        .all(|view| !view.detected));
 
     std::fs::create_dir_all(env.home.join(".codex")).unwrap();
     let detected = service.detect().unwrap();

@@ -364,3 +364,26 @@ GUI 实操未见证：分类溢出时出现滚动条、未溢出时不出现、�
 GUI 实操：开发模式已启动设置页供核对滚动；发行包未再做安装与首次启动验证。
 
 **安装包**：`release/Skill Manager_0.1.0_aarch64.dmg`，8,955,365 字节，SHA-256 `2db548d23490632b1701aba56fc99b3a746d7c5e57887f881b3f5b1ec7c031de`。本记录替代第二十三节中的 macOS 包哈希。DMG 根目录含 `Skill Manager.app` 与 `Applications -> /Applications`。Windows NSIS 包未重建。
+
+## 二十五、Hermes 根目录统一解析（2026-11-24）
+
+**问题**：内置名单里 Hermes 项的检测目录与技能目录写死 `.hermes`，而 Hermes 自身按 `HERMES_HOME` → 平台默认定位（Windows 自 v2026.6.5 起为 `%LOCALAPPDATA%\hermes`）。Windows 机器上 Hermes 装在 `%LOCALAPPDATA%\hermes` 且没有 `.hermes` 目录时，Hermes 不被识别，技能库没有它的部署目标；另一台靠手工目录联接让 `%LOCALAPPDATA%\hermes\skills` 指向 `.hermes\skills` 的机器则表现为正常。两台机器的调查回执见 [docs/tasks/2026-11-24-hermes-windows-root-receipt.md](../../../docs/tasks/2026-11-24-hermes-windows-root-receipt.md)。
+
+**规格**：FR-026 补充 Hermes 根的解析规则，并要求名单中 Hermes 的检测目录、技能目录与指令目标跟随该根；FR-041 指向该规则；US8-7 为验收场景。不新增 FR。
+
+**实现**：`skill-manager/crates/core/src/deploy/targets.rs` 的 `AgentEntry::detect_dir` / `default_skills_dir` 对 Hermes 走 `hermes_home()`，`Target::HermesDefault` 复用同一解析。无界面改动。
+
+**验证（事实；Windows 11，本机 Hermes 装在 `%LOCALAPPDATA%\hermes`，未设 `HERMES_HOME`）**
+
+| 命令 / 操作 | 结果 |
+|---|---|
+| `cargo test -p skill-manager-core --lib -- deploy::targets` | 8 项通过，含新增 `hermes_entry_follows_hermes_root` |
+| `cargo test -p skill-manager-core --no-fail-fast` | lib 151 通过 / 5 失败；`agent_management` 8 / 1；`runtime_settings` 4 / 1；其余通过。失败集合与改动前基线（7 项）相同，均为既有的 Windows 平台假设（路径分隔符、`/tmp` 绝对路径、符号链接权限、`\\?\` 前缀） |
+| `cargo check --workspace` | 通过 |
+| `skill-manager agent detect --json`（隔离状态目录） | Hermes `detected: true`，`skills_dir` 为 `C:\Users\YF\AppData\Local\hermes\skills`，`instructions_target` 为 `C:\Users\YF\AppData\Local\hermes\AGENTS.md`。改动前为 `detected: false` 与 `C:\Users\YF\.hermes\skills` |
+| `skill-manager agent local-skills hermes --json` | `skills_dir` 为 `C:\Users\YF\AppData\Local\hermes\skills`；列表为空——本机 Hermes 技能都在分类子目录下，而 Agent 视图只列一级技能目录（「Hermes 档案」页递归列出 59 项，不受影响） |
+| `skill-manager hermes profiles --json` | 根为 `C:\Users\YF\AppData\Local\hermes`，与 Agent 视图同根 |
+
+**未验证**：GUI 侧栏与设置页的显示未做人工核对（与 CLI 共用同一解析）；CLI 集成测试（`tests/`）的脚手架在 Windows 上按设计拒绝运行，本机未执行——它把 Hermes 根固定为 `<home>/.hermes`，与改动前 `agent:hermes` 的解析结果相同，预期不变；经目录联接的另一台 Windows 机器、macOS / Linux 未实测；quickstart 6.25 的 GUI 部分与 6.27 未执行。
+
+**遗留**：`skill-manager/crates/core/tests/deployment.rs` 的 `domain_boundary_blocks_cross_domain_deploy` 向 `hermes:default` 部署但没有隔离 Hermes 根。在装有 Hermes 的 Windows 机器上直接 `cargo test`，它会把测试技能 `gamma` 写进真实的 `%LOCALAPPDATA%\hermes\skills`（本轮验证时实际发生，已删除该目录，真实技能数恢复为 59）。在这类机器上运行 core 测试前须把 `HERMES_HOME` 指到临时目录；该用例的隔离待单独修正。

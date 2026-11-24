@@ -491,3 +491,11 @@ Foundational → US10（环境；托盘检查依赖 US4/US5，容量依赖 US1�
 - [X] T147 [US6] 原型 Hermes 工具栏「SOUL」与 `IdentityEditor`（克隆指令编辑器布局）；档案选择显示名读取链保持不变。
 - [X] T148 [US6] 修订 002 spec / data-model / CLI 契约、需求记录、H02、GLOSSARY、ADR 0001、hermes-integration；`tests/cli_hermes.rs` 与 `cli_sync.rs` 覆盖覆盖合同。
 - [X] T149 [US6] [US8] GUI「SOUL」与指令编辑器一次保存写入本次已加载的全部草稿，不只当前可见作用域；`IdentityEditor.test.tsx` / `InstructionEditor.test.tsx` 覆盖多档案/多 Agent 草稿一并提交。
+
+## Phase 25: 增量 — Hermes 根目录统一解析（2026-11-24）
+
+**目标**：内置名单中 Hermes 的检测目录、技能目录与指令目标按 Hermes 自身规则解析（`HERMES_HOME` → 平台默认），与「Hermes 档案」页同根，修复 Windows 上 Hermes 未被识别或技能目录与实际根不一致（FR-026、US8-7）。不合并 `agent:hermes` 与 `hermes:default` 两套部署记录。调查回执见 [docs/tasks/2026-11-24-hermes-windows-root-receipt.md](../../docs/tasks/2026-11-24-hermes-windows-root-receipt.md)。
+
+- [X] T150 [US8] 在 `skill-manager/crates/core/src/deploy/targets.rs` 让 Hermes 项的 `detect_dir` / `default_skills_dir` 走 `hermes_home()`，`Target::HermesDefault` 复用同一解析；名单的 `detectPath` / `skillPath` 对 Hermes 不再作为位置依据。
+- [X] T151 [US8] 测试：`hermes_entry_follows_hermes_root` 覆盖根不存在时未检测、存在后检测，以及 `agent:hermes` 与 `hermes:default` 解析到同一目录；`detection_is_path_existence_only` 把 `HERMES_HOME` 指到临时目录，`agent_management.rs` 的检测用例不再假设 Hermes 根在模拟 home 下。
+- [X] T152 [US8] 修订 002 spec（FR-026、FR-041、US8-7）、plan、data-model 2.2/2.6、quickstart M6 补充六、hermes-integration；结果与未验证项记入 `checklists/m6-report.md` 第二十五节。
