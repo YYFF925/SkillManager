@@ -1,10 +1,9 @@
-//! Hermes 档案人格源与分发（SOUL.md）。
+//! Hermes 档案人格源（已撤回对 `SOUL.md` 的写入）。
 //!
-//! 源内容保存在 SkillManagerVault 的 `hermes-identity/`（`global.md` + `<档案id>.md`），随库同步。
-//! 保存或库拉取源变化后，按「专属在前、全局在后」无条件覆盖本机全部已发现档案的 `SOUL.md`。
-//! 磁盘上的 `SOUL.md` 不是真值：不检测冲突、不导入现网文件、空合成也写成空文件。
+//! 2026-12-02：Hermes 界面大优化后，各档案 `SOUL.md` 改由 Hermes 自身管理。
+//! Skill Manager 不再提供人格源编辑，也不再覆盖本机 `SOUL.md`。
+//! 库内若仍有遗留 `hermes-identity/`，只当普通库文件随 Git 同步，不是人格真值。
 
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -13,14 +12,15 @@ use sha2::{Digest, Sha256};
 use crate::error::{CoreError, Result};
 use crate::vault::compose_instructions;
 
-use super::profiles::discover_profiles;
-
-/// 人格源目录（相对 SkillManagerVault 根）。
+/// 人格源目录（相对 SkillManagerVault 根）。遗留目录，不再作为产品真值。
 pub const IDENTITY_DIR: &str = "hermes-identity";
 /// 全局人格源文件名。
 pub const GLOBAL_FILE: &str = "global.md";
 /// 合成字符数接近 Hermes 截断地板时提示（官方默认下限约 2 万字符）。
 pub const LONG_SOUL_CHARS: usize = 20_000;
+/// 2026-12-02 用户裁决：SOUL 改由 Hermes 管理，Skill Manager 不再写入。
+pub const IDENTITY_WITHDRAWN: &str =
+    "Hermes 档案的 SOUL 已改由 Hermes 自身管理，Skill Manager 不再编辑或覆盖各档案 SOUL.md";
 
 /// 一次编辑/读取的作用域。
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -86,9 +86,10 @@ pub struct IdentitySourceView {
     pub composed: String,
 }
 
-/// 人格源与分发服务。
+/// 人格源服务。写入与分发已撤回；读取仅用于遗留库文件。
 pub struct IdentityService {
     vault_root: PathBuf,
+    #[allow(dead_code)]
     hermes_root: PathBuf,
 }
 
@@ -135,58 +136,18 @@ impl IdentityService {
         })
     }
 
-    /// 写入源内容（空内容也写入空文件），再覆盖本机全部已发现档案的 `SOUL.md`。
-    pub fn save(&self, scope: &IdentityScope, content: &str) -> Result<Vec<IdentityTargetResult>> {
-        let dir = self.sources_dir();
-        std::fs::create_dir_all(&dir).map_err(|err| CoreError::io(dir.clone(), err))?;
-        let path = self.source_path(scope);
-        std::fs::write(&path, content).map_err(|err| CoreError::io(path, err))?;
-        self.distribute()
+    /// 已撤回：不再写入库内人格源，也不覆盖本机 `SOUL.md`。
+    pub fn save(
+        &self,
+        _scope: &IdentityScope,
+        _content: &str,
+    ) -> Result<Vec<IdentityTargetResult>> {
+        Err(CoreError::other(IDENTITY_WITHDRAWN))
     }
 
-    /// 按当前源内容刷新本机全部已发现档案（库拉取到人格源变化后调用）。
-    ///
-    /// 不创建档案、不改技能名单。单档案失败不中断其余。
+    /// 已撤回：不再按库内源覆盖本机 `SOUL.md`。
     pub fn distribute(&self) -> Result<Vec<IdentityTargetResult>> {
-        let mut results = Vec::new();
-        for profile in discover_profiles(&self.hermes_root) {
-            // 档案 home 还不存在时不创建 Hermes 根；写 SOUL.md 会变成身份标记。
-            if !profile.home.is_dir() {
-                continue;
-            }
-            let id = profile.name.clone();
-            let path = profile.home.join("SOUL.md");
-            let result = match self.compose_for(&id) {
-                Ok(text) => {
-                    let chars = text.chars().count();
-                    match atomic_write(&path, &text) {
-                        Ok(()) => IdentityTargetResult {
-                            profile: id,
-                            path: path.display().to_string(),
-                            ok: true,
-                            chars,
-                            error: None,
-                        },
-                        Err(err) => IdentityTargetResult {
-                            profile: id,
-                            path: path.display().to_string(),
-                            ok: false,
-                            chars,
-                            error: Some(err.to_string()),
-                        },
-                    }
-                }
-                Err(err) => IdentityTargetResult {
-                    profile: id,
-                    path: path.display().to_string(),
-                    ok: false,
-                    chars: 0,
-                    error: Some(err.to_string()),
-                },
-            };
-            results.push(result);
-        }
-        Ok(results)
+        Err(CoreError::other(IDENTITY_WITHDRAWN))
     }
 
     /// 某档案的合成内容（专属 + 全局）。
@@ -207,36 +168,6 @@ fn read_source_file(path: &Path) -> Result<String> {
         Ok(text) => Ok(text),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
         Err(err) => Err(CoreError::io(path.to_path_buf(), err)),
-    }
-}
-
-/// 同目录临时文件写入后替换，避免截断的 `SOUL.md`。
-fn atomic_write(path: &Path, content: &str) -> Result<()> {
-    let parent = path.parent().unwrap_or_else(|| Path::new("."));
-    std::fs::create_dir_all(parent).map_err(|err| CoreError::io(parent.to_path_buf(), err))?;
-    let tmp_name = format!(
-        ".{}.tmp",
-        path.file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "SOUL.md".to_string())
-    );
-    let tmp = parent.join(tmp_name);
-    let mut file = std::fs::File::create(&tmp).map_err(|err| CoreError::io(tmp.clone(), err))?;
-    file.write_all(content.as_bytes())
-        .map_err(|err| CoreError::io(tmp.clone(), err))?;
-    file.sync_all()
-        .map_err(|err| CoreError::io(tmp.clone(), err))?;
-    drop(file);
-    #[cfg(windows)]
-    {
-        let _ = std::fs::remove_file(path);
-    }
-    match std::fs::rename(&tmp, path) {
-        Ok(()) => Ok(()),
-        Err(err) => {
-            let _ = std::fs::remove_file(&tmp);
-            Err(CoreError::io(path.to_path_buf(), err))
-        }
     }
 }
 
@@ -323,7 +254,7 @@ mod tests {
     }
 
     #[test]
-    fn save_overwrites_all_discovered_profiles_including_empty_and_existing() {
+    fn save_and_distribute_are_withdrawn_and_leave_soul_untouched() {
         let vault = tempfile::TempDir::new().unwrap();
         let home = tempfile::TempDir::new().unwrap();
         let hermes = home.path().join(".hermes");
@@ -336,40 +267,27 @@ mod tests {
             vault.path().to_path_buf(),
             home.path().join(".hermes"),
         );
-        let results = service.save(&IdentityScope::Global, "全局人格").unwrap();
-        assert_eq!(results.len(), 2);
-        assert!(results.iter().all(|item| item.ok));
+        let save_err = service
+            .save(&IdentityScope::Global, "全局人格")
+            .expect_err("save 已撤回");
+        assert!(
+            save_err.to_string().contains("Hermes 自身管理"),
+            "{save_err}"
+        );
+        let dist_err = service.distribute().expect_err("distribute 已撤回");
+        assert!(
+            dist_err.to_string().contains("Hermes 自身管理"),
+            "{dist_err}"
+        );
         assert_eq!(
             std::fs::read_to_string(hermes.join("SOUL.md")).unwrap(),
-            "全局人格"
+            "旧 default 人格"
         );
         assert_eq!(
             std::fs::read_to_string(hermes.join("profiles/blank/SOUL.md")).unwrap(),
-            "全局人格"
+            "旧 blank 人格"
         );
-
-        service
-            .save(&IdentityScope::Profile("blank".into()), "blank 专属")
-            .unwrap();
-        assert_eq!(
-            std::fs::read_to_string(hermes.join("SOUL.md")).unwrap(),
-            "全局人格"
-        );
-        assert_eq!(
-            std::fs::read_to_string(hermes.join("profiles/blank/SOUL.md")).unwrap(),
-            "blank 专属\n\n全局人格"
-        );
-
-        // 空合成也覆盖成空文件，不保留现网内容。
-        service.save(&IdentityScope::Global, "").unwrap();
-        service
-            .save(&IdentityScope::Profile("blank".into()), "")
-            .unwrap();
-        assert_eq!(std::fs::read_to_string(hermes.join("SOUL.md")).unwrap(), "");
-        assert_eq!(
-            std::fs::read_to_string(hermes.join("profiles/blank/SOUL.md")).unwrap(),
-            ""
-        );
+        assert!(!vault.path().join(IDENTITY_DIR).exists());
     }
 
     #[test]
@@ -381,7 +299,9 @@ mod tests {
             home.path().join(".hermes"),
         );
         let empty = service.signature().unwrap();
-        service.save(&IdentityScope::Global, "hello").unwrap();
+        let dir = service.sources_dir();
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(GLOBAL_FILE), "hello").unwrap();
         let filled = service.signature().unwrap();
         assert_ne!(empty, filled);
     }

@@ -204,16 +204,13 @@ hermes list <profile> [--query <text>] [--category <c> | --uncategorized] [--tag
 hermes read <profile> <name> [--file <path>]
 hermes enable <profile> <name>...
 hermes disable <profile> <name>...
-hermes identity get global|<profile>
-hermes identity set global|<profile> (--file <path> | --stdin)
-hermes identity distribute
 ```
 
 `default` 档案即部署记录（`hermes:default`）；其他档案的启用是本机状态，内容更新不重置。
 具名档案 `enable` 写入独立实体拷贝（不是符号链接）；`disable` 只删该档案拷贝，不改 default 池。
 `HERMES_HOME` 必须指向 Hermes 根（含 `skills/` 与 `profiles/`），不要设成某个 `profiles/<档案>`。
 `read` 读取档案内实际正文或文件，未入库技能也可先查看；阅读不收编，不改变库、部署或启用名单。
-`identity get` 返回源内容与按「专属在前、全局在后」拼接的合成预览；`set` 写入库内 `hermes-identity/` 后立即按同一顺序无条件覆盖本机全部已发现档案的 `SOUL.md`；空合成写成空文件。`distribute` 不改源，只按当前源刷新。不创建档案、不改启用名单。
+各档案 `SOUL.md` 由 Hermes 自身管理；不要用 Skill Manager 改 SOUL。`hermes identity` 已撤回，调用会失败。
 
 ## tool — 工具中心
 
@@ -244,7 +241,7 @@ sync status
 sync conflicts
 ```
 
-- `sync pull` 无冲突静默应用并刷新已有部署、已启用指令目标与本机已发现 Hermes 档案 `SOUL.md`；**新增技能不自动部署**；冲突时暂停本次同步并保留现场。
+- `sync pull` 无冲突静默应用并刷新已有部署与已启用指令目标；**新增技能不自动部署**；不覆盖 Hermes 档案 `SOUL.md`；冲突时暂停本次同步并保留现场。
 - `sync push` 提交并推送**整个工作区**改动。配套维护任务收尾直接执行，不要每次再问、不要赶回 GUI；用户明确说不要上传时才跳过。CLI 写库/`deploy sync`/文件监听/定时同步单独执行仍不自动上传。
 - `sync status` 只读事实（连接/未提交/未拉取/冲突），不提交、不推送、不改库。
 - `sync conflicts` 输出未合并路径与状态供你在 Git 层处理，之后再次 `sync pull` 继续。

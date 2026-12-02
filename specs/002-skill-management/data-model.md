@@ -149,17 +149,11 @@ skills:                             # 配套 Skill 关联（技能名引用）
 
 `upstream_checks` 表（§2.5）按仓库去重键存库地址；该文件与本机检查时间无关。该文件不是“所有未入库技能”的清单，也不保存全仓检查历史，只保存一份一次性集合，不记录时间序列。
 
-### 1.7 Hermes 人格源 `hermes-identity/`
+### 1.7 Hermes 人格源 `hermes-identity/`（已撤回）
 
-```text
-hermes-identity/
-├── global.md           # 全局人格；文件不存在 = 空
-└── <profile-id>.md     # 逐档案专属；档案 id 与 Hermes 目录 id 一致（含 URL 编码名），不用显示名
-```
+2026-12-02 起各档案 `SOUL.md` 由 Hermes 自身管理。Skill Manager 不再把 `hermes-identity/` 当作人格真值，也不再覆盖本机 `SOUL.md`。
 
-- 拼接与 `instructions/` 相同四态：去空白；双空→空；单侧有→只用该侧；双有→专属后空一行再全局（core 复用 `compose_instructions(profile, global)`，即全局拼接到最后）。
-- 保存任一作用域，或 `sync pull` 发现源签名变化后，对**本机全部已发现档案**无条件覆盖 `<home>/SOUL.md`（同目录 tmp+rename）。空合成写成空文件。档案 home 不是目录则跳过，避免把 `SOUL.md` 写成身份标记。
-- 磁盘上的 `SOUL.md` 不是真值：不检测冲突、不导入现网文件、不暂停。不写 `config.yaml`、`agent.system_prompt` 或项目 `AGENTS.md`，不改档案显示名读取链（`profile.yaml` title → `SOUL.md` 首标题 → 目录 id）。
+库内若仍有遗留目录，只作为普通 Git 文件同步，可手工删除；产品不提供编辑入口、不在保存或 `sync pull` 时分发。档案选择显示名读取链保持 `profile.yaml` title → `SOUL.md` 首标题 → 目录 id（只读 Hermes 已有文件）。
 
 ## 二、本机状态（SQLite，`skill-manager.db`）
 

@@ -1,7 +1,7 @@
 //! SkillManagerVault 拉取（T051，FR-037）。
 //!
 //! 无冲突时静默应用库文件，随后刷新**已有**部署（不新增目标、不首次部署），并在指令源
-//! 变化时刷新本机**已有启用**指令目标、人格源变化时覆盖本机已发现档案的 `SOUL.md`；
+//! 变化时刷新本机**已有启用**指令目标；不再覆盖 Hermes 档案的 `SOUL.md`（改由 Hermes 管理）。
 //! 冲突暂停本次同步并保留 Git 冲突现场，交 Agent 检查、用户裁决后再次 `sync pull` 继续；
 //! 远端不可用时显示未连接，本地操作继续。
 //!
@@ -11,7 +11,7 @@ use serde::Serialize;
 
 use crate::deploy::apply::{DeployItemView, DeploymentService};
 use crate::error::Result;
-use crate::hermes::{IdentityService, IdentityTargetResult};
+use crate::hermes::IdentityTargetResult;
 use crate::output::ItemError;
 use crate::vault::instructions::{InstructionTargetResult, InstructionsService};
 
@@ -41,7 +41,7 @@ pub struct PullReport {
     pub instructions_changed: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub instruction_targets: Vec<InstructionTargetResult>,
-    /// 本次拉取是否改变了 Hermes 人格源。
+    /// 兼容字段：人格源写入已撤回，恒为 false。
     pub identity_changed: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub identity_targets: Vec<IdentityTargetResult>,
@@ -105,7 +105,6 @@ impl SyncService<'_> {
         let before_signature =
             InstructionsService::new(root.clone(), self.home.clone(), self.catalog, self.state)
                 .signature()?;
-        let before_identity = IdentityService::new(root.clone(), self.home.clone()).signature()?;
 
         git.ok(&["fetch", &remote_name])?;
 
@@ -202,15 +201,6 @@ impl SyncService<'_> {
             Vec::new()
         };
 
-        let identity = IdentityService::new(root.clone(), self.home.clone());
-        let after_identity = identity.signature()?;
-        let identity_changed = before_identity != after_identity;
-        let identity_targets = if identity_changed {
-            identity.distribute()?
-        } else {
-            Vec::new()
-        };
-
         self.state
             .set_last_sync_at(&crate::deploy::apply::now_iso())?;
 
@@ -230,21 +220,6 @@ impl SyncService<'_> {
                     .path(target.path.clone())
                 }),
         );
-        errors.extend(
-            identity_targets
-                .iter()
-                .filter(|target| !target.ok)
-                .map(|target| {
-                    ItemError::new(
-                        target
-                            .error
-                            .clone()
-                            .unwrap_or_else(|| "人格刷新失败".to_string()),
-                    )
-                    .target(format!("hermes:{}", target.profile))
-                    .path(target.path.clone())
-                }),
-        );
         let mut message = format!(
             "已拉取并应用库变更；刷新已有部署 {} 项{}",
             deploy.items.len(),
@@ -260,12 +235,6 @@ impl SyncService<'_> {
                 String::new()
             }
         );
-        if identity_changed {
-            message.push_str(&format!(
-                "；人格源已变化，覆盖 {} 个已发现档案",
-                identity_targets.iter().filter(|target| target.ok).count()
-            ));
-        }
         for error in &errors {
             message.push_str(&format!(
                 "\n未完成：{} {} {}",
@@ -287,8 +256,8 @@ impl SyncService<'_> {
             deployment_errors: deploy.failures,
             instructions_changed,
             instruction_targets,
-            identity_changed,
-            identity_targets,
+            identity_changed: false,
+            identity_targets: Vec::new(),
             connection_error: None,
             message,
             errors,

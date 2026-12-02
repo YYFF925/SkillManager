@@ -199,7 +199,7 @@ registered_at: 2026-10-15
    - 上传失败时保留可读原因，可再次 `sync push`；后台路径不重试推送。
 3. **部署与库同步分开**：`sync pull` 只让库内容一致；拉取到的**新增技能不会自动部署**，
    已启用指令目标会按“全局在前、专属在后”覆盖规则刷新，但不新增启用目标、不改本机路径；
-   `hermes-identity/` 变化时也会按「专属在前、全局在后」无条件覆盖刷新本机全部已发现 Hermes 档案的 `SOUL.md`。
+   不覆盖 Hermes 档案 `SOUL.md`（SOUL 由 Hermes 自身管理）。
 
 ## 七、冲突与暂停处理
 
@@ -272,9 +272,6 @@ skill-manager sync pull | sync push | sync status | sync conflicts
 
 # Hermes
 skill-manager hermes profiles | hermes list <profile> [--query <text>]
-skill-manager hermes identity get global|<profile>
-skill-manager hermes identity set global|<profile> (--file <path> | --stdin)
-skill-manager hermes identity distribute
 
 # 工具中心
 skill-manager tool list [--query <text>] [--category <c>] [--status <status>]

@@ -1,7 +1,7 @@
 # Hermes 档案身份管理：调查与架构
 
 **日期**：2026-11-15（Asia/Shanghai）  
-**状态**：已落地（2026-11-15）。方案 1（角色与规范都写入 `SOUL.md`）已写入 002 FR-061 / US6-6/7；实现见 `hermes/identity.rs`、CLI `hermes identity`、Host `hermes_identity_*`、Hermes 页「SOUL」。
+**状态**：已撤回（2026-12-02）。2026-11-15 曾落地方案 1（库内 `hermes-identity/` 覆盖各档案 `SOUL.md`）。用户 2026-12-02 确认 Hermes 界面大优化后，SOUL 改回由 Hermes 自身管理；Skill Manager 去掉 GUI「SOUL」入口，拒绝 CLI / Host 写入，`sync pull` 不再覆盖本机 `SOUL.md`。下文保留当时调查与覆盖合同，正式行为以现行 002 FR-061 为准。
 
 本页保留调查结论与覆盖合同，正式行为以 002 规格为准。
 
@@ -137,7 +137,7 @@ flowchart TB
 
 ## 8. 还剩什么
 
-产品口径已够落地，无未决项。实现时按现有代码：Windows 档案 home 用现有 Hermes 根解析；保存/拉取对**本机全部已发现档案**写入；发行版锁定的 SOUL 若出现仍覆盖，失败如实报告。
+2026-12-02 起产品不再管理 SOUL。本节调查结论仅作历史。
 
 档案选择器（「AI绘画助手」「NAS 助手」等）**保持现状**（用户 2026-11-15 确认）。读取链不动：`profile.yaml` 的 `ui_meta.hermes-bots.title` → `SOUL.md` 首个 `# ` 标题 → 目录 id。本轮不改这段逻辑，也不提供改名入口。截图里这些中文名优先来自 `profile.yaml` title，覆盖 SOUL 一般不会改选择器；没设 title 的档案才会吃到 SOUL 首标题。
 
