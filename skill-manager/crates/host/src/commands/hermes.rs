@@ -4,7 +4,7 @@
 
 use serde::Serialize;
 use skill_manager_core::hermes::{
-    AdoptItem, HermesItem, HermesPresetOutcome, HermesService, IdentityScope, IdentityService,
+    AdoptItem, HermesItem, HermesPresetOutcome, HermesService, IDENTITY_WITHDRAWN,
     IdentitySourceView, IdentityTargetResult, ProfileSkillsView, ProfileView,
 };
 use skill_manager_core::vault::index::{CategoryFilter, SearchQuery};
@@ -207,47 +207,26 @@ pub fn hermes_adopt(
     })
 }
 
-fn identity_service(runtime: &HostRuntime) -> Result<IdentityService, String> {
-    let ctx = runtime.get()?;
-    let root = ctx
-        .vault()
-        .map_err(|err| err.to_string())?
-        .root()
-        .to_path_buf();
-    Ok(IdentityService::new(
-        root,
-        ctx.home().map_err(|err| err.to_string())?,
-    ))
-}
-
-/// 读取人格源与合成预览（`scope` 为 `global` 或档案 id）。
+/// 已撤回：SOUL 改由 Hermes 管理。
 pub fn hermes_identity_get(
-    runtime: &HostRuntime,
-    scope: String,
+    _runtime: &HostRuntime,
+    _scope: String,
 ) -> Result<IdentitySourceView, String> {
-    let scope = IdentityScope::parse(&scope).map_err(|err| err.to_string())?;
-    identity_service(runtime)?
-        .get(&scope)
-        .map_err(|err| err.to_string())
+    Err(IDENTITY_WITHDRAWN.to_string())
 }
 
-/// 保存人格源并覆盖本机全部已发现档案的 SOUL.md。
+/// 已撤回：SOUL 改由 Hermes 管理。
 pub fn hermes_identity_set(
-    runtime: &HostRuntime,
-    scope: String,
-    content: String,
+    _runtime: &HostRuntime,
+    _scope: String,
+    _content: String,
 ) -> Result<Vec<IdentityTargetResult>, String> {
-    let scope = IdentityScope::parse(&scope).map_err(|err| err.to_string())?;
-    identity_service(runtime)?
-        .save(&scope, &content)
-        .map_err(|err| err.to_string())
+    Err(IDENTITY_WITHDRAWN.to_string())
 }
 
-/// 按当前人格源刷新本机全部已发现档案。
+/// 已撤回：SOUL 改由 Hermes 管理。
 pub fn hermes_identity_distribute(
-    runtime: &HostRuntime,
+    _runtime: &HostRuntime,
 ) -> Result<Vec<IdentityTargetResult>, String> {
-    identity_service(runtime)?
-        .distribute()
-        .map_err(|err| err.to_string())
+    Err(IDENTITY_WITHDRAWN.to_string())
 }

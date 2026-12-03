@@ -324,46 +324,42 @@ fn batch_enable_disable() {
 }
 
 #[test]
-fn identity_save_overwrites_all_discovered_souls() {
+fn identity_commands_are_withdrawn_and_do_not_write_soul() {
     let env = hermes_env();
     std::fs::write(env.hermes_root().join("SOUL.md"), "旧 default").unwrap();
     std::fs::write(env.hermes_root().join("profiles/blank/SOUL.md"), "旧 blank").unwrap();
 
-    let saved = env.cli_json_stdin(
-        &["hermes", "identity", "set", "global", "--stdin"],
+    let (set_code, set_out) = env.cli_json_raw(&["hermes", "identity", "set", "global", "--stdin"]);
+    let set_stdin = env.cli_with_stdin(
+        &["--json", "hermes", "identity", "set", "global", "--stdin"],
         "全局人格",
     );
-    assert_eq!(saved["targets"].as_array().unwrap().len(), 3, "{saved}");
-    assert_eq!(env.hermes_read("SOUL.md").as_deref(), Some("全局人格"));
-    assert_eq!(
-        env.hermes_read("profiles/blank/SOUL.md").as_deref(),
-        Some("全局人格")
+    assert_ne!(set_stdin.status.code().unwrap_or(-1), 0);
+    let set_text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&set_stdin.stdout),
+        String::from_utf8_lossy(&set_stdin.stderr)
     );
-    assert_eq!(
-        env.hermes_read("profiles/drawing/SOUL.md").as_deref(),
-        Some("全局人格")
+    assert!(
+        set_text.contains("Hermes 自身管理") || set_out.to_string().contains("Hermes 自身管理"),
+        "set_code={set_code} set_out={set_out} stdin={set_text}"
     );
 
-    env.cli_json_stdin(
-        &["hermes", "identity", "set", "blank", "--stdin"],
-        "blank 专属",
+    let (get_code, get_out) = env.cli_json_raw(&["hermes", "identity", "get", "global"]);
+    assert_ne!(get_code, 0, "{get_out}");
+    assert!(get_out.to_string().contains("Hermes 自身管理"), "{get_out}");
+
+    let (dist_code, dist_out) = env.cli_json_raw(&["hermes", "identity", "distribute"]);
+    assert_ne!(dist_code, 0, "{dist_out}");
+    assert!(
+        dist_out.to_string().contains("Hermes 自身管理"),
+        "{dist_out}"
     );
+
+    assert_eq!(env.hermes_read("SOUL.md").as_deref(), Some("旧 default"));
     assert_eq!(
         env.hermes_read("profiles/blank/SOUL.md").as_deref(),
-        Some("blank 专属\n\n全局人格")
-    );
-    assert_eq!(env.hermes_read("SOUL.md").as_deref(), Some("全局人格"));
-
-    let view = env.cli_json(&["hermes", "identity", "get", "blank"]);
-    assert_eq!(view["source"], "blank 专属");
-    assert_eq!(view["composed"], "blank 专属\n\n全局人格");
-
-    env.cli_json_stdin(&["hermes", "identity", "set", "global", "--stdin"], "");
-    env.cli_json_stdin(&["hermes", "identity", "set", "blank", "--stdin"], "");
-    assert_eq!(env.hermes_read("SOUL.md").as_deref(), Some(""));
-    assert_eq!(
-        env.hermes_read("profiles/blank/SOUL.md").as_deref(),
-        Some("")
+        Some("旧 blank")
     );
 }
 

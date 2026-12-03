@@ -3,10 +3,10 @@
 
 use std::path::{Path, PathBuf};
 
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 
-use crate::invoke::{self, InvokeError, InvokeSource};
 use crate::HostRuntime;
+use crate::invoke::{self, InvokeError, InvokeSource};
 
 /// Agent 可用工具 = Host invoke 同名命令。原则（FR-015）：界面能做的管理动作，Agent 也能做。
 /// 刻意不开放：`plans_confirm`（不能代点图形界面确认）、`vault_open`（切换整个库，路径来自界面选择器）、`agent_post_message` 等
@@ -86,9 +86,6 @@ const ALLOWED: &[&str] = &[
     "hermes_enable_preset",
     "hermes_disable_preset",
     "hermes_adopt",
-    "hermes_identity_get",
-    "hermes_identity_set",
-    "hermes_identity_distribute",
     // 工具中心
     "tool_list",
     "tool_get",
@@ -649,15 +646,6 @@ fn tool_input_schema(name: &str) -> Value {
                 "preset_id": str_prop("龙虾预设 id"),
             }),
         ),
-        "hermes_identity_get" => (&["scope"], json!({ "scope": str_prop("global 或档案 id") })),
-        "hermes_identity_set" => (
-            &["scope", "content"],
-            json!({
-                "scope": str_prop("global 或档案 id"),
-                "content": str_prop("人格源 Markdown"),
-            }),
-        ),
-        "hermes_identity_distribute" => (&[], json!({})),
         "tool_check" => (
             &[],
             json!({
@@ -859,12 +847,11 @@ fn tool_description(name: &str) -> &'static str {
         "hermes_read" => "读取档案技能文件",
         "hermes_enable" => "启用 Hermes 档案技能",
         "hermes_disable" => "停用 Hermes 档案技能",
-        "hermes_enable_preset" => "按龙虾预设为 Hermes 具名档案一键启用（未装进 default 则自动安装）",
+        "hermes_enable_preset" => {
+            "按龙虾预设为 Hermes 具名档案一键启用（未装进 default 则自动安装）"
+        }
         "hermes_disable_preset" => "仅在当前 Hermes 具名档案禁用龙虾预设成员",
         "hermes_adopt" => "收编 Hermes 档案技能入库",
-        "hermes_identity_get" => "读取 Hermes 人格源与合成预览",
-        "hermes_identity_set" => "写人格源并覆盖各档案 SOUL.md",
-        "hermes_identity_distribute" => "按当前人格源覆盖各档案 SOUL.md",
         "tool_list" => "工具中心清单（不含指南正文）",
         "tool_get" => "工具详情",
         "tool_check" => "检查工具版本与安装状态",
@@ -907,8 +894,8 @@ fn tool_description(name: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::invoke::InvokeSource;
     use crate::HostRuntime;
+    use crate::invoke::InvokeSource;
     use serde_json::json;
     use skill_manager_core::AppContext;
 
@@ -964,11 +951,13 @@ mod tests {
             .iter()
             .find(|item| item["name"] == "skill_delete")
             .unwrap();
-        assert!(delete["inputSchema"]["required"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|v| v == "references"));
+        assert!(
+            delete["inputSchema"]["required"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v == "references")
+        );
         assert_eq!(
             delete["inputSchema"]["properties"]["references"]["type"],
             "array"
@@ -1012,7 +1001,6 @@ mod tests {
             "deploy_preset",
             "preset_create",
             "hermes_enable",
-            "hermes_identity_set",
             "tool_check",
             "tool_register",
             "sync_pull",
@@ -1029,6 +1017,9 @@ mod tests {
             "plans_confirm",
             "vault_open",
             "agent_post_message",
+            "hermes_identity_get",
+            "hermes_identity_set",
+            "hermes_identity_distribute",
         ] {
             assert!(!is_allowed(name), "{name} 不应对 Agent 开放");
         }
@@ -1037,10 +1028,12 @@ mod tests {
             .iter()
             .find(|item| item["name"] == "skill_update")
             .unwrap();
-        assert!(update["inputSchema"]["required"]
-            .as_array()
-            .unwrap()
-            .contains(&json!("reference")));
+        assert!(
+            update["inputSchema"]["required"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("reference"))
+        );
     }
 
     #[test]
@@ -1098,8 +1091,10 @@ mod tests {
         );
         assert_eq!(written["tools"]["bash"], false);
         assert_eq!(written["tools"]["edit"], false);
-        assert!(config
-            .join("skills/skill-manager-builtin-agent/SKILL.md")
-            .is_file());
+        assert!(
+            config
+                .join("skills/skill-manager-builtin-agent/SKILL.md")
+                .is_file()
+        );
     }
 }

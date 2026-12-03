@@ -254,11 +254,13 @@ fn pull_reports_deployment_and_instruction_failures_as_partial() {
     assert_eq!(result["result"], "partial");
     assert_eq!(result["data"]["outcome"], "pulled");
     assert_eq!(result["errors"].as_array().unwrap().len(), 2);
-    assert!(result["errors"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .all(|e| e["path"].is_string()));
+    assert!(
+        result["errors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|e| e["path"].is_string())
+    );
     assert_eq!(
         read(&env.b.vault, "code/alpha/SKILL.md").as_deref(),
         Some("v2\n")
@@ -267,10 +269,12 @@ fn pull_reports_deployment_and_instruction_failures_as_partial() {
         read(&env.b.home, ".codex/skills/alpha/SKILL.md").as_deref(),
         Some("本地修改\n")
     );
-    assert!(result["data"]["message"]
-        .as_str()
-        .unwrap()
-        .contains("未完成"));
+    assert!(
+        result["data"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("未完成")
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -328,11 +332,13 @@ fn pull_refreshes_existing_deployment_but_not_new() {
     );
     // beta 已进入库内。
     let list = cli_json(&env.b, &["skill", "list", "--domain", "code"]);
-    assert!(list["skills"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|s| s["name"] == "beta"));
+    assert!(
+        list["skills"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["name"] == "beta")
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -405,11 +411,13 @@ fn disconnected_remote_keeps_local_operations() {
 
     // 本地管理、部署与 deploy sync 继续可用。
     let list = cli_json(&env.b, &["skill", "list", "--domain", "code"]);
-    assert!(list["skills"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|s| s["name"] == "alpha"));
+    assert!(
+        list["skills"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["name"] == "alpha")
+    );
     let deploy = cli_json(&env.b, &["deploy", "to", "codex", "code/alpha"]);
     assert_eq!(deploy["items"].as_array().unwrap().len(), 1);
     let (_code, sync) = cli_json_raw(&env.b, &["deploy", "sync"]);
@@ -588,48 +596,37 @@ fn hermes_init(home: &Path) {
 }
 
 #[test]
-fn identity_save_and_pull_overwrites_discovered_souls() {
+fn pull_does_not_overwrite_soul_even_if_legacy_identity_sources_change() {
     let env = TwoMachines::new();
     hermes_init(&env.a.home);
     hermes_init(&env.b.home);
+    std::fs::write(hermes_root(&env.a.home).join("SOUL.md"), "A 本机人格").unwrap();
     std::fs::write(hermes_root(&env.b.home).join("SOUL.md"), "B 旧人格").unwrap();
+    std::fs::write(
+        hermes_root(&env.b.home).join("profiles/blank/SOUL.md"),
+        "B blank 人格",
+    )
+    .unwrap();
 
-    let out = cli_stdin(
-        &env.a,
-        &["hermes", "identity", "set", "global", "--stdin"],
-        "全局人格",
-    );
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    assert_eq!(read(&env.a.home, ".hermes/SOUL.md").unwrap(), "全局人格");
-
-    let out_blank = cli_stdin(
-        &env.a,
-        &["hermes", "identity", "set", "blank", "--stdin"],
-        "blank 专属",
-    );
-    assert!(
-        out_blank.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out_blank.stderr)
-    );
-    assert_eq!(
-        read(&env.a.home, ".hermes/profiles/blank/SOUL.md").unwrap(),
-        "blank 专属\n\n全局人格"
-    );
-
-    commit(&env.a.vault, &env.a.home, "设置人格源");
+    let identity_dir = env.a.vault.join("hermes-identity");
+    std::fs::create_dir_all(&identity_dir).unwrap();
+    std::fs::write(identity_dir.join("global.md"), "全局人格").unwrap();
+    std::fs::write(identity_dir.join("blank.md"), "blank 专属").unwrap();
+    commit(&env.a.vault, &env.a.home, "遗留人格源");
     git_ok(&env.a.vault, &["push"], &env.a.home);
 
     let pulled = cli_json(&env.b, &["sync", "pull"]);
     assert_eq!(pulled["outcome"], "pulled");
-    assert_eq!(pulled["identity_changed"], true);
-    assert_eq!(read(&env.b.home, ".hermes/SOUL.md").unwrap(), "全局人格");
+    assert_eq!(pulled["identity_changed"], false);
+    assert_eq!(read(&env.b.home, ".hermes/SOUL.md").unwrap(), "B 旧人格");
     assert_eq!(
         read(&env.b.home, ".hermes/profiles/blank/SOUL.md").unwrap(),
-        "blank 专属\n\n全局人格"
+        "B blank 人格"
+    );
+    assert_eq!(
+        std::fs::read_to_string(env.b.vault.join("hermes-identity/global.md"))
+            .unwrap()
+            .trim(),
+        "全局人格"
     );
 }

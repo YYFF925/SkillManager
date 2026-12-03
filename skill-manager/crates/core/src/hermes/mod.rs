@@ -12,18 +12,18 @@ pub mod profiles;
 use std::path::{Path, PathBuf};
 
 pub use adopt::AdoptItem;
-pub use disabled::{config_path, read_disabled, DisabledState};
+pub use disabled::{DisabledState, config_path, read_disabled};
 pub use enables::{
     HermesItem, HermesPresetOutcome, HermesService, ProfileSkillView, ProfileSkillsView,
     ProfileView,
 };
 pub use identity::{
-    compose_identity, IdentityScope, IdentityService, IdentitySourceView, IdentityTargetResult,
-    IDENTITY_DIR, LONG_SOUL_CHARS,
+    IDENTITY_DIR, IDENTITY_WITHDRAWN, IdentityScope, IdentityService, IdentitySourceView,
+    IdentityTargetResult, LONG_SOUL_CHARS, compose_identity,
 };
 pub use profiles::{
-    discover_profiles, is_valid_profile_id, resolve_profile, ProfileInfo, ProfileKind,
-    DEFAULT_PROFILE,
+    DEFAULT_PROFILE, ProfileInfo, ProfileKind, discover_profiles, is_valid_profile_id,
+    resolve_profile,
 };
 
 /// 本机 Hermes 根目录：`HERMES_HOME` 环境变量优先，否则平台默认。

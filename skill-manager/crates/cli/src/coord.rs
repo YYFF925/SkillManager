@@ -1,13 +1,14 @@
 //! Host 在场时写入类命令转发到本机 Host；不在场时直连 core 并占同一把锁。
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use skill_manager_core::GlobalOptions;
 use skill_manager_host::lock::HostLock;
-use skill_manager_host::{http, InvokeSource};
+use skill_manager_host::{InvokeSource, http};
 
+use crate::Command;
 use crate::commands::agent::AgentAction;
 use crate::commands::deploy::DeployAction;
-use crate::commands::hermes::{HermesAction, IdentityAction, IdentityCommand};
+use crate::commands::hermes::HermesAction;
 use crate::commands::instruction::InstructionAction;
 use crate::commands::preset::PresetAction;
 use crate::commands::settings::SettingsAction;
@@ -16,7 +17,6 @@ use crate::commands::skill::{
 };
 use crate::commands::sync::SyncAction;
 use crate::commands::tool::ToolAction;
-use crate::Command;
 
 pub enum Coordination {
     Forward { listen: String },
@@ -376,28 +376,10 @@ pub fn to_invoke(command: &Command) -> Option<(String, Value)> {
                 "hermes_disable_preset".into(),
                 json!({ "profile": args.profile, "preset_id": args.preset_id }),
             )),
-            HermesAction::Identity(command) => match &command.action {
-                IdentityAction::Set(args) => {
-                    let content = if let Some(path) = &args.file {
-                        std::fs::read_to_string(path).ok()?
-                    } else if args.stdin {
-                        let mut buffer = String::new();
-                        std::io::Read::read_to_string(&mut std::io::stdin(), &mut buffer).ok()?;
-                        buffer
-                    } else {
-                        return None;
-                    };
-                    Some((
-                        "hermes_identity_set".into(),
-                        json!({ "scope": args.scope, "content": content }),
-                    ))
-                }
-                IdentityAction::Distribute => {
-                    Some(("hermes_identity_distribute".into(), json!({})))
-                }
-                IdentityAction::Get(_) => None,
-            },
-            HermesAction::Profiles | HermesAction::Read(_) | HermesAction::List(_) => None,
+            HermesAction::Identity(_)
+            | HermesAction::Profiles
+            | HermesAction::Read(_)
+            | HermesAction::List(_) => None,
         },
         Command::Instruction(cmd) => match &cmd.action {
             InstructionAction::Set(args) => {
@@ -469,7 +451,10 @@ pub fn is_write(command: &Command) -> bool {
         Command::Host(_) | Command::Station(_) => false,
         Command::Vault(_) => true,
         Command::Sync(cmd) => matches!(cmd.action, SyncAction::Pull | SyncAction::Push(_)),
-        Command::Settings(cmd) => matches!(cmd.action, SettingsAction::SetAutoCheck(_) | SettingsAction::SetGitAutoPush(_)),
+        Command::Settings(cmd) => matches!(
+            cmd.action,
+            SettingsAction::SetAutoCheck(_) | SettingsAction::SetGitAutoPush(_)
+        ),
         Command::Deploy(cmd) => !matches!(cmd.action, DeployAction::Status(_)),
         Command::Skill(cmd) => !matches!(
             cmd.action,
@@ -494,11 +479,7 @@ pub fn is_write(command: &Command) -> bool {
         ),
         Command::Hermes(cmd) => matches!(
             cmd.action,
-            HermesAction::Enable(_)
-                | HermesAction::Disable(_)
-                | HermesAction::Identity(IdentityCommand {
-                    action: IdentityAction::Set(_) | IdentityAction::Distribute
-                })
+            HermesAction::Enable(_) | HermesAction::Disable(_)
         ),
         Command::Instruction(cmd) => matches!(cmd.action, InstructionAction::Set(_)),
         Command::Tool(cmd) => !matches!(

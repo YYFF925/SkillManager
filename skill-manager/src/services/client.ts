@@ -868,36 +868,13 @@ export async function hermesAdopt(
   return invoke<HermesAdoptView>("hermes_adopt", { profile, names });
 }
 
-/** 人格作用域：`global` 或档案 id。 */
-export type IdentityScope = string;
-
-/** 某作用域的人格源与合成预览。 */
-export interface IdentitySourceView {
-  scope: string;
-  source: string;
-  composed: string;
-}
-
-/** 一个本机已发现档案的 SOUL.md 写入结果。 */
+/** 兼容字段：人格源写入已撤回，拉取结果里恒为空。 */
 export interface IdentityTargetResult {
   profile: string;
   path: string;
   ok: boolean;
   chars: number;
   error?: string | null;
-}
-
-export async function hermesIdentityGet(
-  scope: IdentityScope,
-): Promise<IdentitySourceView> {
-  return invoke<IdentitySourceView>("hermes_identity_get", { scope });
-}
-
-export async function hermesIdentitySet(
-  scope: IdentityScope,
-  content: string,
-): Promise<IdentityTargetResult[]> {
-  return invoke<IdentityTargetResult[]>("hermes_identity_set", { scope, content });
 }
 
 // ---------------------------------------------------------------------------

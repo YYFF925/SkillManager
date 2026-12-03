@@ -499,3 +499,11 @@ Foundational → US10（环境；托盘检查依赖 US4/US5，容量依赖 US1�
 - [X] T150 [US8] 在 `skill-manager/crates/core/src/deploy/targets.rs` 让 Hermes 项的 `detect_dir` / `default_skills_dir` 走 `hermes_home()`，`Target::HermesDefault` 复用同一解析；名单的 `detectPath` / `skillPath` 对 Hermes 不再作为位置依据。
 - [X] T151 [US8] 测试：`hermes_entry_follows_hermes_root` 覆盖根不存在时未检测、存在后检测，以及 `agent:hermes` 与 `hermes:default` 解析到同一目录；`detection_is_path_existence_only` 把 `HERMES_HOME` 指到临时目录，`agent_management.rs` 的检测用例不再假设 Hermes 根在模拟 home 下。
 - [X] T152 [US8] 修订 002 spec（FR-026、FR-041、US8-7）、plan、data-model 2.2/2.6、quickstart M6 补充六、hermes-integration；结果与未验证项记入 `checklists/m6-report.md` 第二十五节。
+
+## Phase 26: 增量 — 撤回 Hermes SOUL 管理（2026-12-02）
+
+**目标**：Hermes 界面大优化后，各档案 `SOUL.md` 改回由 Hermes 自身管理。Skill Manager 屏蔽人格源编辑与覆盖（FR-061、US6-7/8）。不改档案技能启停、显示名读取链。
+
+- [X] T153 [US6] 撤回 `IdentityService::save/distribute` 与 `sync pull` 对 `SOUL.md` 的覆盖；CLI `hermes identity` / Host `hermes_identity_*` 拒绝写入；Agent 工具清单去掉人格源命令。
+- [X] T154 [US6] 原型与正式 GUI 去掉 Hermes 档案页「SOUL」入口及 `IdentityEditor`；档案选择显示名仍可读 `SOUL.md` 首标题。
+- [X] T155 [US6] 修订 002 spec / data-model / CLI 契约 / 需求记录 / GLOSSARY / ADR 0001 / 技术参考与维护 Skill；`tests/cli_hermes.rs` 与 `cli_sync.rs` 验证不覆盖本机 SOUL。

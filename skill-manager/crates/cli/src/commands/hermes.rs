@@ -1,15 +1,14 @@
-//! `hermes` 子命令：本机单 Hermes 根下的档案、技能启用与人格源（T060 / T145）。
+//! `hermes` 子命令：本机单 Hermes 根下的档案与技能启用（T060 / T145）。
 //!
 //! 参数与输出遵循 `specs/002-skill-management/contracts/cli.md`；业务规则全部在 core。
 //! default 档案由 `hermes:default` 部署记录表达（`deploy` 维护）；其他档案在此明确启停。
-//! 不提供档案创建/删除/改名、活动切换或多实例。`SOUL.md` 由库内 `hermes-identity` 源无条件覆盖。
+//! 不提供档案创建/删除/改名、活动切换或多实例。`SOUL.md` 改由 Hermes 自身管理，不再由此覆盖。
 
-use std::io::Read;
 use std::path::PathBuf;
 
 use clap::{Args, Subcommand};
-use serde_json::{json, Value};
-use skill_manager_core::hermes::{HermesService, IdentityScope, IdentityService, LONG_SOUL_CHARS};
+use serde_json::{Value, json};
+use skill_manager_core::hermes::{HermesService, IDENTITY_WITHDRAWN};
 use skill_manager_core::output::BatchOutcome;
 use skill_manager_core::{AppContext, CliResult, CoreError, GlobalOptions};
 
@@ -35,7 +34,8 @@ pub enum HermesAction {
     EnablePreset(PresetArgs),
     /// 仅在当前具名档案禁用龙虾预设成员。
     DisablePreset(PresetArgs),
-    /// 档案人格源（SOUL.md）：读取、保存并覆盖本机全部已发现档案。
+    /// 已撤回：SOUL 改由 Hermes 管理。
+    #[command(hide = true)]
     Identity(IdentityCommand),
 }
 
@@ -154,7 +154,7 @@ fn dispatch(action: HermesAction, ctx: &AppContext) -> Result<(CliResult, String
         HermesAction::Disable(args) => set_enabled(ctx, args, false),
         HermesAction::EnablePreset(args) => set_preset_enabled(ctx, args, true),
         HermesAction::DisablePreset(args) => set_preset_enabled(ctx, args, false),
-        HermesAction::Identity(command) => identity(ctx, command),
+        HermesAction::Identity(_) => Err(CoreError::other(IDENTITY_WITHDRAWN)),
     }
 }
 
@@ -396,121 +396,5 @@ pub fn adopt(ctx: &AppContext, profile: &str, names: &[String]) -> Result<(CliRe
             ));
         }
     }
-    Ok((result, human))
-}
-
-// ---------------------------------------------------------------------------
-// identity
-// ---------------------------------------------------------------------------
-
-fn identity_service(ctx: &AppContext) -> Result<IdentityService> {
-    let root = ctx.vault()?.root().to_path_buf();
-    Ok(IdentityService::new(root, ctx.home()?))
-}
-
-fn identity(ctx: &AppContext, command: IdentityCommand) -> Result<(CliResult, String)> {
-    match command.action {
-        IdentityAction::Get(args) => identity_get(ctx, &args.scope),
-        IdentityAction::Set(args) => identity_set(ctx, args),
-        IdentityAction::Distribute => identity_distribute(ctx),
-    }
-}
-
-fn identity_get(ctx: &AppContext, scope: &str) -> Result<(CliResult, String)> {
-    let scope = IdentityScope::parse(scope)?;
-    let view = identity_service(ctx)?.get(&scope)?;
-    let data = json!({
-        "scope": view.scope,
-        "source": view.source,
-        "composed": view.composed,
-    });
-    let human = format!(
-        "作用域 {}（源 {} 字符；合成后 {} 字符）",
-        view.scope,
-        view.source.chars().count(),
-        view.composed.chars().count()
-    );
-    Ok((CliResult::from_data(&data), human))
-}
-
-fn identity_content(args: &IdentitySetArgs) -> Result<String> {
-    match (&args.file, args.stdin) {
-        (Some(path), false) => {
-            std::fs::read_to_string(path).map_err(|err| CoreError::io(path.clone(), err))
-        }
-        (None, true) => {
-            let mut buffer = String::new();
-            std::io::stdin()
-                .read_to_string(&mut buffer)
-                .map_err(|err| CoreError::io(PathBuf::from("<stdin>"), err))?;
-            Ok(buffer)
-        }
-        _ => Err(CoreError::other(
-            "必须且只能指定 --file <path> 或 --stdin 之一",
-        )),
-    }
-}
-
-fn identity_set(ctx: &AppContext, args: IdentitySetArgs) -> Result<(CliResult, String)> {
-    let scope = IdentityScope::parse(&args.scope)?;
-    let content = identity_content(&args)?;
-    let results = identity_service(ctx)?.save(&scope, &content)?;
-    identity_results(scope.as_str(), results, true)
-}
-
-fn identity_distribute(ctx: &AppContext) -> Result<(CliResult, String)> {
-    let results = identity_service(ctx)?.distribute()?;
-    identity_results("current", results, false)
-}
-
-fn identity_results(
-    scope: &str,
-    results: Vec<skill_manager_core::hermes::IdentityTargetResult>,
-    saved: bool,
-) -> Result<(CliResult, String)> {
-    let failures: Vec<skill_manager_core::ItemError> = results
-        .iter()
-        .filter(|result| !result.ok)
-        .map(|result| {
-            skill_manager_core::ItemError::new(
-                result
-                    .error
-                    .clone()
-                    .unwrap_or_else(|| "写入失败".to_string()),
-            )
-            .target(result.profile.clone())
-            .path(result.path.clone())
-        })
-        .collect();
-    let long = results
-        .iter()
-        .filter(|result| result.ok && result.chars >= LONG_SOUL_CHARS)
-        .count();
-    let data = json!({
-        "scope": scope,
-        "targets": results,
-    });
-    let mut human = if saved {
-        format!(
-            "已保存 {} 人格源；覆盖 {} 个本机已发现档案",
-            scope,
-            results.len()
-        )
-    } else {
-        format!("已按当前人格源覆盖 {} 个本机已发现档案", results.len())
-    };
-    if !failures.is_empty() {
-        human.push_str(&format!("，{} 个档案写入失败", failures.len()));
-    }
-    if long > 0 {
-        human.push_str(&format!(
-            "；{long} 个合成稿达到约 {LONG_SOUL_CHARS} 字符，Hermes 可能截断中段"
-        ));
-    }
-    let result = if failures.is_empty() {
-        CliResult::success(data)
-    } else {
-        CliResult::partial(data, failures)
-    };
     Ok((result, human))
 }
