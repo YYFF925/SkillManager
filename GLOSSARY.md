@@ -70,7 +70,7 @@ Hermes 中独立的配置与数据目录，各 Agent 可使用各自档案运行
 档案自己的 `SOUL.md`：短身份、语气、永远成立的底线。每轮都在。Skill Manager 不以库内 `hermes-identity/` 覆盖这份文件（002 FR-061 的覆盖合同仍撤回）。
 
 **SOUL fragment（SOUL 片段 / 渐进式 SOUL）**:
-属于某个档案的一条常驻义务（标题、包含短语、可选排除短语、触发说明、正文）。平时不进每轮上下文；本轮用户原话命中包含短语（且未命中排除）时才带上，同一会话内一旦带过则后续轮保持有效。用来解决「SOUL 不够 bot 不守规范」和「SOUL 太长每轮都进上下文」。不是技能，也不是单独的「规则」类型。匹配规则见 [004](specs/004-hermes-archive-center/spec.md)。
+属于某个档案的一条常驻义务。作者只写标题和正文（与写 SOUL 小节相同）；系统保存时从中抽出匹配用语，本轮用户原话命中则带上正文，同一会话内一旦带过则后续轮保持有效。作者不必另设计匹配词。不是技能，也不是单独的「规则」类型。匹配规则见 [004](specs/004-hermes-archive-center/spec.md)。
 
 **Hermes identity（Hermes 人格源）**:
 已撤回的**整份覆盖**能力：不再用库内 `hermes-identity/` 无条件覆盖各档案 `SOUL.md`。档案选择显示名仍优先读 `profile.yaml` 的 title，可回退读取核心 `SOUL.md` 首标题。不管理 `config.yaml`、`agent.system_prompt` 或档案生命周期。渐进式 SOUL 片段是 004 的新层，不是这份覆盖合同改名。
