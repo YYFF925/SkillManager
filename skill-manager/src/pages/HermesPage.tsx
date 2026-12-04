@@ -1,6 +1,6 @@
 /**
  * Hermes 档案页：档案选择、档案技能列表（复用技能库的分类栏、标签栏、卡片网格与分类联动规则）、
- * 明确启停与批量启停、只读技能详情（前往技能库编辑）与档案独有技能收编。
+ * 明确启停与批量启停、库管技能只读详情（前往技能库编辑）与未升格技能现场编辑／升格。
  *
  * 筛选、分类联动的标签候选与启用准入都由 core 决定；前端只提交条件与展示结果。
  * 不提供档案生命周期（创建/删除/改名）、活动切换或多实例。SOUL.md 由 Hermes 自身管理，本页不编辑。
@@ -28,6 +28,7 @@ import {
   hermesList,
   hermesProfiles,
   hermesRead,
+  hermesSave,
   listPresets,
   renameCategory,
   deployStatus,
@@ -143,6 +144,7 @@ export function HermesPage({
   const [detail, setDetail] = useState<string | null>(null);
   const [localDetail, setLocalDetail] = useState<HermesSkillView | null>(null);
   const [adoptTarget, setAdoptTarget] = useState<HermesSkillView | null>(null);
+  const [disableConfirm, setDisableConfirm] = useState<string[] | null>(null);
   const [presets, setPresets] = useState<PresetView[]>([]);
   const [busyPresetId, setBusyPresetId] = useState<string | null>(null);
   const pickerRef = useRef<HTMLDivElement | null>(null);
@@ -399,6 +401,21 @@ export function HermesPage({
   const adoptableSelected = selectedSkills.filter((skill) => skill.needs_adoption);
   const toggleableSelected = selectedSkills.filter((skill) => !skill.needs_adoption);
 
+  function requestToggle(names: string[], enabled: boolean) {
+    if (!enabled) {
+      const unpromoted = names.filter((name) => skills.find((skill) => skill.name === name)?.needs_adoption);
+      if (unpromoted.length > 0) {
+        setDisableConfirm(unpromoted);
+        const promoted = names.filter((name) => !unpromoted.includes(name));
+        if (promoted.length > 0) {
+          void runToggle(promoted, false);
+        }
+        return;
+      }
+    }
+    void runToggle(names, enabled);
+  }
+
   async function runToggle(names: string[], enabled: boolean) {
     if (!active || names.length === 0) {
       return;
@@ -469,7 +486,7 @@ export function HermesPage({
     try {
       const result = await hermesAdopt(active, names);
       const failed = result.items.filter((item) => !item.ok);
-      const parts = [`已收编 ${result.adopted} 项到龙虾库并部署 default`];
+      const parts = [`已升格 ${result.adopted} 项到龙虾库并部署 default`];
       if (failed.length > 0) {
         parts.push(
           `${failed.length} 项未完成：${failed
@@ -707,14 +724,14 @@ export function HermesPage({
             compact
             disabled={isDefault || toggleableSelected.length === 0}
             title={isDefault ? "default 档案的技能由部署记录表达，请用技能库部署/撤销" : undefined}
-            onClick={() => void runToggle(toggleableSelected.map((skill) => skill.name), true)}
+            onClick={() => requestToggle(toggleableSelected.map((skill) => skill.name), true)}
           >
             批量启用
           </Button>
           <Button
             compact
             disabled={isDefault || toggleableSelected.length === 0}
-            onClick={() => void runToggle(toggleableSelected.map((skill) => skill.name), false)}
+            onClick={() => requestToggle(toggleableSelected.map((skill) => skill.name), false)}
           >
             批量禁用
           </Button>
@@ -723,7 +740,7 @@ export function HermesPage({
             disabled={adoptableSelected.length === 0}
             onClick={() => void confirmAdopt(adoptableSelected.map((skill) => skill.name))}
           >
-            收编到龙虾库
+            升格到龙虾库
           </Button>
         </div>
       )}
@@ -750,7 +767,7 @@ export function HermesPage({
           {skills.map((skill) => {
             const unsupported = unsupportedOs(skill.oses, os);
             const isSelected = selected.includes(skill.name);
-            const toggleDisabled = isDefault || skill.needs_adoption || !skill.in_default_pool;
+            const toggleDisabled = skill.needs_adoption ? false : isDefault || !skill.in_default_pool;
             return (
               <article
                 key={skill.name}
@@ -780,7 +797,7 @@ export function HermesPage({
                     <span
                       title={
                         skill.needs_adoption
-                          ? "档案独有技能（未受管）"
+                          ? "未升格（仅此档案）"
                           : "库内统一内容（在技能库维护）"
                       }
                       className={`size-2 shrink-0 rounded-full ${
@@ -808,7 +825,7 @@ export function HermesPage({
                   <Toggle
                     enabled={skill.enabled}
                     disabled={toggleDisabled}
-                    onToggle={() => void runToggle([skill.name], !skill.enabled)}
+                    onToggle={() => requestToggle([skill.name], !skill.enabled)}
                   />
                 </div>
 
@@ -829,8 +846,13 @@ export function HermesPage({
                       <TagChip key={item} tag={item} />
                     ))}
                     {skill.needs_adoption && (
-                      <Badge tone="blue" title="档案独有技能，可收编到龙虾库">
-                        档案独有
+                      <Badge tone="blue" title="尚未升格进龙虾库，只存在于此档案">
+                        未升格
+                      </Badge>
+                    )}
+                    {skill.locked && (
+                      <Badge tone="green" title="该档案 skills/.usage.json 已锁定，Hermes 会话不能改写">
+                        已锁定
                       </Badge>
                     )}
                     {unsupported && (
@@ -901,6 +923,7 @@ export function HermesPage({
       {detail && (
         <HermesSkillDetail
           reference={detail}
+          locked={base?.skills.find((skill) => skill.library_skill === detail)?.locked ?? false}
           reloadToken={reloadToken + version}
           onClose={() => setDetail(null)}
           onOpenInLibrary={(reference) => {
@@ -917,17 +940,40 @@ export function HermesPage({
           onClose={() => setLocalDetail(null)}
           onAdopt={() => { setAdoptTarget(localDetail); setLocalDetail(null); }}
           onOpenInLibrary={onOpenInLibrary}
+          adoptLabel="升格到龙虾库"
+          unmanagedLabel="未升格"
+          onSave={async (file, content) => {
+            await hermesSave(active, localDetail.name, content, file);
+            setNotice("已保存到此档案磁盘");
+            setVersion((value) => value + 1);
+          }}
         />
       )}
 
       {adoptTarget && (
         <ConfirmDialog
-          title="收编档案独有技能"
-          subtitle="技能进入龙虾库并部署到 default 档案；原档案启用状态保持不变。"
-          message={`将从档案「${active}」收编 ${adoptTarget.name} 到龙虾库，并部署到 default 档案。同域同名已存在时会被阻止。`}
-          confirmLabel="收编"
+          title="升格到龙虾库"
+          subtitle="技能进入龙虾库并部署到 default 档案；原档案启用状态保持不变，副本自动锁定。"
+          message={`将从档案「${active}」升格 ${adoptTarget.name} 到龙虾库，并部署到 default 档案。同域同名已存在时会被阻止。`}
+          confirmLabel="升格"
           onCancel={() => setAdoptTarget(null)}
           onConfirm={() => void confirmAdopt([adoptTarget.name])}
+        />
+      )}
+
+      {disableConfirm && (
+        <ConfirmDialog
+          title="删除未升格技能"
+          subtitle="这是该档案里的唯一副本，禁用会从磁盘删掉，不会写入龙虾库。"
+          message={`确认删除「${disableConfirm.join("、")}」？此操作不可恢复。`}
+          confirmLabel="删除"
+          danger
+          onCancel={() => setDisableConfirm(null)}
+          onConfirm={() => {
+            const names = disableConfirm;
+            setDisableConfirm(null);
+            void runToggle(names, false);
+          }}
         />
       )}
 

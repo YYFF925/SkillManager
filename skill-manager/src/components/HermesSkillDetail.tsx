@@ -81,6 +81,7 @@ function supportText(values: string[] | null, allLabel: string): string {
 export interface HermesSkillDetailProps {
   reference: string;
   reloadToken: number;
+  locked?: boolean;
   onClose: () => void;
   /** 前往技能库编辑统一内容。 */
   onOpenInLibrary: (reference: string) => void;
@@ -89,6 +90,7 @@ export interface HermesSkillDetailProps {
 export function HermesSkillDetail({
   reference,
   reloadToken,
+  locked = false,
   onClose,
   onOpenInLibrary,
 }: HermesSkillDetailProps) {
@@ -147,6 +149,7 @@ export function HermesSkillDetail({
         <>
           <span className="truncate">{reference}</span>
           {skill?.comment && <Badge tone="gray">{skill.comment}</Badge>}
+          {locked && <Badge tone="green">已锁定</Badge>}
         </>
       }
       subtitle={

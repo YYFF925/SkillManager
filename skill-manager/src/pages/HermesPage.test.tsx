@@ -50,6 +50,7 @@ vi.mock("../services/client", () => ({
         in_default_pool: true,
         enabled: true,
         needs_adoption: false,
+        locked: false,
         tags: ["ops"],
         agents: null,
         oses: null,
@@ -67,6 +68,7 @@ vi.mock("../services/client", () => ({
   hermesDisablePreset: vi.fn(),
   hermesAdopt: vi.fn(),
   hermesRead: vi.fn(async () => ({ name: "local-only", path: "/tmp/profile/skills/local-only", file: "SKILL.md", text: "# 独有正文", size: 20, files: ["SKILL.md"] })),
+  hermesSave: vi.fn(async () => ({ name: "local-only", path: "/tmp/profile/skills/local-only", file: "SKILL.md", text: "# 独有正文", size: 20, files: ["SKILL.md"] })),
   listPresets: vi.fn(async () => []),
   deployStatus: vi.fn(async () => []),
   renameCategory: vi.fn(async () => ({ domain: "lobster", from: "a", to: "b", affected: 0 })),
@@ -76,6 +78,7 @@ import {
   hermesList,
   hermesAdopt,
   hermesRead,
+  hermesSave,
   hermesEnablePreset,
   hermesDisablePreset,
   listPresets,
@@ -87,14 +90,17 @@ afterEach(() => {
 });
 
 describe("HermesPage", () => {
-  it("独有技能可先只读查看，不触发收编", async () => {
+  it("未升格技能可直接编辑，不点升格就不会入库", async () => {
     const view = await hermesList("blank");
-    vi.mocked(hermesList).mockResolvedValueOnce({ ...view, skills: [{ ...view.skills[0], deployment_blocks: {}, name: "local-only", library_skill: undefined, in_library: false, needs_adoption: true, path: "/tmp/profile/skills/local-only" }] });
+    vi.mocked(hermesList).mockResolvedValueOnce({ ...view, skills: [{ ...view.skills[0], deployment_blocks: {}, name: "local-only", library_skill: undefined, in_library: false, needs_adoption: true, locked: false, path: "/tmp/profile/skills/local-only" }] });
     render(<HermesPage agents={[]} os="macos" reloadToken={0} onCount={vi.fn()} onOpenInLibrary={vi.fn()} />);
     fireEvent.click(await screen.findByRole("button", { name: "local-only" }));
-    expect(await screen.findByRole("heading", { name: "独有正文" })).toBeTruthy();
+    expect(await screen.findByDisplayValue("# 独有正文")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "保存" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "升格到龙虾库" })).toBeTruthy();
     expect(hermesRead).toHaveBeenCalled();
     expect(hermesAdopt).not.toHaveBeenCalled();
+    expect(hermesSave).not.toHaveBeenCalled();
   });
   it("renders discovered profiles and the profile skill list", async () => {
     render(

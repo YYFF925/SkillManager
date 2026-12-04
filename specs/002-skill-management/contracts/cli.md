@@ -113,13 +113,16 @@ preset reorder-members <domain> <id> --order <name,...>
 ```text
 hermes profiles | hermes list <profile>
 hermes read <profile> <name> [--file <path>]
+hermes save <profile> <name> [--file <path>] (--from <content-file> | --stdin)
 hermes enable <profile> <name>... | hermes disable <profile> <name>...
 hermes enable-preset <profile> <preset-id> | hermes disable-preset <profile> <preset-id>
 ```
 
-只管理现有单根下的档案技能；default 部署与其他档案明确启用分开。具名档案启用写入独立实体拷贝（不是符号链接）；禁用只删该档案拷贝，不改 default 池。启用沿用龙虾域/支持声明，新内容不重置已有选择。
+只管理现有单根下的档案技能；default 部署与其他档案明确启用分开。具名档案启用写入独立实体拷贝（不是符号链接）并自动锁定库管技能；禁用只删该档案拷贝，不改 default 池。启用沿用龙虾域/支持声明，新内容不重置已有选择。
 `HERMES_HOME` 必须指向 Hermes 根（含 `skills/` 与 `profiles/`），不要设成某个 `profiles/<档案>`；指错时查找其他档案报「档案不存在」并提示应改成根目录，不自动回退。
-`read` 只读该档案的实际技能正文或目录内文件；不要求先收编，不改变库、部署或启用名单。
+`read` 阅读该档案的实际技能正文或目录内文件；不要求先升格，不改变库、部署或启用名单。
+`save` 写入该档案技能目录内的文本文件。未升格技能只改该档案磁盘；已升格技能改库内原件并立即刷新未暂停的 Hermes 副本。
+`skill adopt-hermes`（升格）把档案未升格技能纳入龙虾库并部署 default，副本自动锁定。
 `hermes identity` 已撤回：各档案 `SOUL.md` 由 Hermes 自身管理；命令仍可调用但拒绝执行并说明原因，不写库内源、不覆盖本机 SOUL。
 
 ### tool — 工具中心
@@ -222,7 +225,7 @@ settings capacity
 | 标签/分类/注释/支持范围 | skill tag/set/move、skill category rename | 同一核心资料维护 |
 | 归档/还原/从归档删除 | skill archive add/list/restore/delete | 设置页「查看归档」；技能库卡片/批量/详情归档 |
 | 译文/覆盖层维护 | skill translation * / overlay * | 同一管理资料入口 |
-| Hermes | hermes *，skill adopt-hermes | 只读详情/明确启停/收编 |
+| Hermes | hermes *，skill adopt-hermes | 档案现场编辑/升格/明确启停/自动锁定 |
 | 技能维护任务 | skill task <ref>... | 单项/多选，保留事实上下文，规范引用维护 Skill |
 | 工具清单/状态/检查 | tool list/get/check | 软件执行登记检查 |
 | 工具登记/修改/本机回写 | tool register/set/set-install/skill-link | GUI 交外部 Agent 的任务入口，Agent 核实后 CLI 写回 |
@@ -249,7 +252,7 @@ settings capacity
 | 预设 | `preset list/get/create/delete/members/rename/icon/reorder/reorder-members` | 实际执行；两种排序校验全量排列 | 通过 |
 | 标签/分类/注释/支持范围 | `skill tag add/detach/rename/remove`、`skill set`、`skill move`、`skill category rename` | 实际执行；`--agents all/none/csv` 写回核对 | 通过 |
 | 译文/覆盖层维护 | `skill translation get/set/remove`、`skill overlay list/get/set/remove` | 实际执行；`set` 缺 `--file/--stdin` 报错退出 1 | 通过 |
-| Hermes | `hermes profiles/list/enable/disable`，`skill adopt-hermes` | 实际执行（假根 + 具名档案） | 通过 |
+| Hermes | `hermes profiles/list/read/save/enable/disable`，`skill adopt-hermes` | 实际执行（假根 + 具名档案；save/升格/自动锁定） | 通过 |
 | Hermes 人格源（2026-12-02 撤回） | `hermes identity *` 拒绝执行 | 不覆盖本机 `SOUL.md`；`sync pull` 亦不刷新 SOUL | 见 `tests/cli_hermes.rs`、`cli_sync.rs` |
 | 技能维护任务 | `skill task <ref>... [--requirement <text>]` | 实际执行；任务引用维护 Skill **真实库内路径** | 通过 |
 | 工具清单/状态/检查 | `tool list`（`--status` 八态）/`get`/`check`（单项/`--all`） | 实际执行 | 通过 |
@@ -277,5 +280,5 @@ settings capacity
 3. **新增候选入库时的标签/注释**（M3 已记录）。`skill import` / `skill update-repo` 无 `tags`/`comment` 参数，故 GUI 与 CLI 一致地只能补充分类；标签/注释继承上游 `.manager`，入库后可用 `skill set` 补齐。这是契约层面的限制而非入口不对齐，**保持现状**：批量入库用 `--tags` 会把同一份资料套给全部技能，与"不把同一段注释擅自套给全部技能"冲突；若确需入库时逐项给资料，应复用 `skill adopt` 的 `--metadata-file` 形式，需用户裁决。
 4. **`skill task --requirement` 原契约写必填、实现为可选** → 已按最小改动**修订契约文字**为可选（`[--requirement <text>]`），与 `tool task` 一致；理由见 `skill task` 条目注。
 5. **契约文字与实现的细节修正**：`skill list --deployed-to` 已实现（按本机部署记录筛选），原实现内的帮助文字标注"尚未接入"属过时描述，已更正为"按本机部署记录"；行为本身无需改动。
-6. **Hermes 档案独有技能的只读查看**：2026-10-17 已由 T125 补齐 `hermes read`、Tauri 与 GUI 阅读入口；查看不收编、不改变启用名单，CLI 与组件测试已验证。
+6. **Hermes 档案技能**：`hermes read` 仍可先查看；004 起 `hermes save` 可直接改未升格正文，已升格则写库并立刻刷新未暂停副本。`skill adopt-hermes` 为升格并自动锁定。
 

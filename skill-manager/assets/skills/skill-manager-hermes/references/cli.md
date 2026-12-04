@@ -113,7 +113,7 @@ skill import <repo-url> --domain <domain> --skills <subpath>... [--ref <branch-o
              [--category <c> | --uncategorized]
 skill adopt <target> <name>... [--category <c> | --uncategorized]
             [--comment <text>] [--tags <csv>] [--metadata-file <path>]
-skill adopt-hermes <profile> <name>...
+skill adopt-hermes <profile> <name>...   # 把档案未升格技能升格进龙虾库并自动锁定
 skill create <ref> [--category <c> | --uncategorized] [--comment <text>] [--tags <csv>]
 skill copy <ref> --to <domain> [--category <c> | --uncategorized]
 skill check [<ref>] [--repo <url>] [--all]
@@ -202,14 +202,17 @@ instruction set global|<key> (--file <path> | --stdin)
 hermes profiles
 hermes list <profile> [--query <text>] [--category <c> | --uncategorized] [--tag <t>...] [--no-tag]
 hermes read <profile> <name> [--file <path>]
+hermes save <profile> <name> [--file <path>] (--from <content-file> | --stdin)
 hermes enable <profile> <name>...
 hermes disable <profile> <name>...
 ```
 
 `default` 档案即部署记录（`hermes:default`）；其他档案的启用是本机状态，内容更新不重置。
 具名档案 `enable` 写入独立实体拷贝（不是符号链接）；`disable` 只删该档案拷贝，不改 default 池。
+未升格技能不必先进龙虾库：`save` 直接改该档案磁盘；`disable` 会删除该档案里的唯一副本（不写库）。
+已升格技能的 `save` 写库并立刻刷新未暂停的 Hermes 副本。部署或启用到 Hermes 后自动在该档案 `skills/.usage.json` 里锁定。
 `HERMES_HOME` 必须指向 Hermes 根（含 `skills/` 与 `profiles/`），不要设成某个 `profiles/<档案>`。
-`read` 读取档案内实际正文或文件，未入库技能也可先查看；阅读不收编，不改变库、部署或启用名单。
+`read` 读取档案内实际正文或文件，未升格技能也可先查看；阅读不升格，不改变库、部署或启用名单。
 各档案 `SOUL.md` 由 Hermes 自身管理；不要用 Skill Manager 改 SOUL。`hermes identity` 已撤回，调用会失败。
 
 ## tool — 工具中心

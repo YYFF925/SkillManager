@@ -471,6 +471,7 @@ find ~/.hermes/profiles/<id>/skills -maxdepth 1 -mindepth 1 \
 - **档案目标只在 GUI / `hermes enable` 里存在**：CLI 的 `agent local-skills` 只认 `agent:<key>`、`shared`、`hermes:default`，
   传 `hermes:<profile>` 报「目标无法解析」、传裸 profile 名报「不在内置 Agent 名单中」。
   档案启用用 `hermes enable <profile> <name>`，禁用只删该档案拷贝，不改 `~/.hermes/skills`。
+  未升格技能用 `hermes save` 直接改档案磁盘；`skill adopt-hermes` 才升格进龙虾库并自动锁定。
 - 遗留符号链接在再次启用或 `deploy sync` 时会改写成实体拷贝。
 
 ### 10.4 退役技能一律软删除

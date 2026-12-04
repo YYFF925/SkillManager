@@ -22,8 +22,10 @@ pub struct HermesCommand {
 pub enum HermesAction {
     /// 列出本机现有档案（default 与具名档案）。
     Profiles,
-    /// 只读查看档案实际技能正文或文件，不收编。
+    /// 只读查看档案实际技能正文或文件。
     Read(ReadArgs),
+    /// 保存档案技能文件。未升格写该档案磁盘；已升格写库并刷新未暂停副本。
+    Save(SaveArgs),
     /// 列出某档案的技能（组合筛选）。
     List(ListArgs),
     /// 为某具名档案明确启用技能（可多个）。
@@ -81,6 +83,21 @@ pub struct ReadArgs {
     pub name: String,
     #[arg(long)]
     pub file: Option<String>,
+}
+
+#[derive(Args, Debug)]
+pub struct SaveArgs {
+    pub profile: String,
+    pub name: String,
+    /// 技能目录内相对路径；缺省为入口文件。
+    #[arg(long)]
+    pub file: Option<String>,
+    /// 从文件读取要写入的内容。
+    #[arg(long, value_name = "path", conflicts_with = "stdin")]
+    pub from: Option<PathBuf>,
+    /// 从标准输入读取要写入的内容。
+    #[arg(long, conflicts_with = "from")]
+    pub stdin: bool,
 }
 
 #[derive(Args, Debug)]
@@ -149,6 +166,7 @@ fn dispatch(action: HermesAction, ctx: &AppContext) -> Result<(CliResult, String
                 .unwrap_or_else(|| format!("该文件不是 UTF-8 文本（{} 字节）", view.size));
             Ok((CliResult::from_data(&view), human))
         }
+        HermesAction::Save(args) => save(ctx, args),
         HermesAction::List(args) => list(ctx, args),
         HermesAction::Enable(args) => set_enabled(ctx, args, true),
         HermesAction::Disable(args) => set_enabled(ctx, args, false),
@@ -230,7 +248,9 @@ fn list(ctx: &AppContext, args: ListArgs) -> Result<(CliResult, String)> {
                 "未启用"
             },
             if skill.needs_adoption {
-                "（档案独有，可收编）"
+                "（未升格）"
+            } else if skill.locked {
+                "（已锁定）"
             } else {
                 ""
             }
@@ -277,6 +297,31 @@ fn collect_items_outcome(
     } else {
         CliResult::partial(data, batch.failed)
     }
+}
+
+fn save(ctx: &AppContext, args: SaveArgs) -> Result<(CliResult, String)> {
+    let content = match (&args.from, args.stdin) {
+        (Some(path), false) => {
+            std::fs::read_to_string(path).map_err(|err| CoreError::io(path.clone(), err))?
+        }
+        (None, true) => {
+            let mut buffer = String::new();
+            std::io::Read::read_to_string(&mut std::io::stdin(), &mut buffer)
+                .map_err(|err| CoreError::other(format!("读取标准输入失败：{err}")))?;
+            buffer
+        }
+        _ => {
+            return Err(CoreError::other("必须指定 --from <path> 或 --stdin 之一"));
+        }
+    };
+    let view = with_service(ctx, |service| {
+        service.save(&args.profile, &args.name, args.file.as_deref(), &content)
+    })?;
+    let human = format!(
+        "已保存档案 {} 的 {}（{}）",
+        args.profile, args.name, view.file
+    );
+    Ok((CliResult::from_data(&view), human))
 }
 
 fn set_enabled(ctx: &AppContext, args: NamesArgs, enabled: bool) -> Result<(CliResult, String)> {
@@ -383,7 +428,7 @@ pub fn adopt(ctx: &AppContext, profile: &str, names: &[String]) -> Result<(CliRe
         CliResult::partial(data, batch.failed)
     };
 
-    let mut human = format!("已从档案 {profile} 收编 {} 项到龙虾库并部署 default", ok);
+    let mut human = format!("已从档案 {profile} 升格 {} 项到龙虾库并部署 default", ok);
     if !result.errors.is_empty() {
         human.push_str(&format!("；{} 项未完成", result.errors.len()));
     }

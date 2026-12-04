@@ -472,3 +472,140 @@ fn named_profile_copy_is_independent_and_preserves_lock_sidecar() {
     assert!(!profile.exists(), "禁用只删档案拷贝");
     assert!(default.join("SKILL.md").is_file(), "禁用不得动 default 池");
 }
+
+fn usage_locked(skills_dir: &std::path::Path, name: &str) -> bool {
+    let text = std::fs::read_to_string(skills_dir.join(".usage.json")).unwrap_or_default();
+    let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+    value
+        .get(name)
+        .and_then(|item| item.get("locked"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+}
+
+#[test]
+fn save_unpromoted_skill_writes_profile_disk_not_vault() {
+    let env = hermes_env();
+    env.hermes_profile_skill("blank", "local-only", "# 档案独有正文\n");
+    let src = env.root.path().join("body.md");
+    std::fs::write(&src, "# saved-v2\n").unwrap();
+    env.cli_json(&[
+        "hermes",
+        "save",
+        "blank",
+        "local-only",
+        "--from",
+        src.to_str().unwrap(),
+    ]);
+    assert_eq!(
+        std::fs::read_to_string(
+            env.hermes_root()
+                .join("profiles/blank/skills/local-only/SKILL.md")
+        )
+        .unwrap(),
+        "# saved-v2\n"
+    );
+    assert!(
+        !env.vault.join("lobster/local-only").exists(),
+        "未升格保存不得写入龙虾库"
+    );
+}
+
+#[test]
+fn disable_unpromoted_deletes_only_copy_without_vault() {
+    let env = hermes_env();
+    env.hermes_profile_skill("blank", "local-only", "# 档案独有正文\n");
+    env.cli_json(&["hermes", "disable", "blank", "local-only"]);
+    assert!(
+        !env.hermes_root()
+            .join("profiles/blank/skills/local-only")
+            .exists(),
+        "禁用应删除该档案唯一副本"
+    );
+    assert!(
+        !env.vault.join("lobster/local-only").exists(),
+        "禁用未升格技能不得写入龙虾库"
+    );
+}
+
+#[test]
+fn adopt_and_deploy_lock_profile_usage_json() {
+    let env = hermes_env();
+    env.hermes_profile_skill("blank", "mydog", "# mydog\n");
+    env.cli_json(&["skill", "adopt-hermes", "blank", "mydog"]);
+    assert!(
+        usage_locked(&env.hermes_root().join("profiles/blank/skills"), "mydog"),
+        "升格后该档案应锁定"
+    );
+    assert!(
+        usage_locked(&env.hermes_root().join("skills"), "mydog"),
+        "升格部署到 default 后 default 也应锁定"
+    );
+
+    env.write_skill("lobster", None, "alpha", "# alpha\n");
+    env.commit_all("加入龙虾技能");
+    env.cli_json(&["deploy", "to", "hermes:default", "lobster/alpha"]);
+    env.cli_json(&["hermes", "enable", "drawing", "alpha"]);
+    assert!(
+        usage_locked(&env.hermes_root().join("profiles/drawing/skills"), "alpha"),
+        "启用到另一档案应锁定"
+    );
+    assert!(
+        usage_locked(&env.hermes_root().join("skills"), "alpha"),
+        "部署到 default 应锁定"
+    );
+}
+
+#[test]
+fn save_promoted_skill_is_live_on_unpaused_copies() {
+    let env = hermes_env();
+    env.write_skill("lobster", None, "alpha", "# alpha v1\n");
+    env.commit_all("加入龙虾技能");
+    env.cli_json(&["deploy", "to", "hermes:default", "lobster/alpha"]);
+    env.cli_json(&["hermes", "enable", "blank", "alpha"]);
+    let src = env.root.path().join("alpha-v2.md");
+    std::fs::write(&src, "# alpha v2\n").unwrap();
+    env.cli_json(&[
+        "hermes",
+        "save",
+        "blank",
+        "alpha",
+        "--from",
+        src.to_str().unwrap(),
+    ]);
+    let vault = std::fs::read_to_string(env.vault.join("lobster/alpha/SKILL.md")).unwrap();
+    assert!(vault.contains("v2"), "已升格保存应写入龙虾库：{vault}");
+    assert!(
+        env.hermes_read("skills/alpha/SKILL.md")
+            .is_some_and(|text| text.contains("v2")),
+        "default 未暂停副本应立刻是新内容"
+    );
+    let copy = std::fs::read_to_string(
+        env.hermes_root()
+            .join("profiles/blank/skills/alpha/SKILL.md"),
+    )
+    .unwrap();
+    assert!(
+        copy.contains("v2"),
+        "具名档案未暂停副本应立刻是新内容：{copy}"
+    );
+}
+
+#[test]
+fn adopt_default_unpromoted_skill() {
+    let env = hermes_env();
+    let dir = env.hermes_root().join("skills/solo");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("SKILL.md"), "# solo\n").unwrap();
+    let result = env.cli_json(&["skill", "adopt-hermes", "default", "solo"]);
+    assert_eq!(result["items"][0]["ok"], true, "{result}");
+    assert!(
+        env.vault.join("lobster/solo/SKILL.md").exists(),
+        "default 未升格技能应能升格进龙虾库"
+    );
+    assert!(
+        dir.join("SKILL.md").is_file(),
+        "升格不得删掉 default 上的原目录"
+    );
+    assert!(usage_locked(&env.hermes_root().join("skills"), "solo"));
+}

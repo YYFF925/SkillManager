@@ -18,7 +18,7 @@ use crate::vault::manage::ensure_unique_name;
 
 use super::disabled::read_disabled;
 use super::enables::{HermesService, LinkState, link_state, scan_skill_dirs};
-use super::profiles::resolve_profile;
+use super::profiles::{DEFAULT_PROFILE, resolve_profile};
 
 /// 收编的逐项结果。
 #[derive(Clone, Debug, Serialize)]
@@ -46,17 +46,12 @@ impl AdoptItem {
 }
 
 impl<'a> HermesService<'a> {
-    /// 批量收编某具名档案的独有技能到龙虾库并部署 default。
+    /// 把档案内未升格技能升格进龙虾库并部署 default。default 档案上的未升格技能也可以升格。
     pub fn adopt(&self, profile: &str, names: &[String]) -> Result<Vec<AdoptItem>> {
         let info = resolve_profile(self.root(), profile)?;
-        if info.is_default() {
-            return Err(CoreError::other(
-                "default 档案的技能已直接落在库内；请用技能库维护，无需收编",
-            ));
-        }
         let vault_root = self
             .vault_root()
-            .ok_or_else(|| CoreError::other("尚未接入 SkillManagerVault：收编需要写入龙虾库"))?
+            .ok_or_else(|| CoreError::other("尚未接入 SkillManagerVault：升格需要写入龙虾库"))?
             .to_path_buf();
 
         let mut items = Vec::new();
@@ -127,17 +122,18 @@ impl<'a> HermesService<'a> {
             )));
         }
 
-        // 档案目录改为独立实体拷贝（与明确启用相同）；内容已进库与 default，不会丢失。
         let copy = self.default_skills_dir().join(name);
-        std::fs::remove_dir_all(&source).map_err(|err| CoreError::io(source.clone(), err))?;
-        replace_dir_from(&copy, &source)?;
-
-        // 启用状态保持不变：该档案未把此技能列入 Hermes 禁用名单时登记本机启用名单。
-        let disabled = read_disabled(&resolve_profile(self.root(), profile)?.home);
-        if !disabled.contains(name) {
-            self.state()
-                .set_hermes_enable(profile, Domain::Lobster, name)?;
+        if !names_equal(profile, DEFAULT_PROFILE) {
+            // 具名档案改为独立实体拷贝；内容已进库与 default，不会丢失。
+            std::fs::remove_dir_all(&source).map_err(|err| CoreError::io(source.clone(), err))?;
+            replace_dir_from(&copy, &source)?;
+            let disabled = read_disabled(&resolve_profile(self.root(), profile)?.home);
+            if !disabled.contains(name) {
+                self.state()
+                    .set_hermes_enable(profile, Domain::Lobster, name)?;
+            }
         }
+        crate::hermes::lock::lock_skill(profile_skills, name)?;
 
         Ok(AdoptItem {
             name: name.to_string(),

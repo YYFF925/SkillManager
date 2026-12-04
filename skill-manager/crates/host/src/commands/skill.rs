@@ -199,6 +199,10 @@ fn parse_ref(raw: &str) -> Result<SkillRef, String> {
     SkillRef::parse(raw).map_err(|err| err.to_string())
 }
 
+fn live_sync(ctx: &AppContext, reference: &SkillRef) {
+    let _ = skill_manager_core::hermes::refresh_lobster_copies(ctx, reference);
+}
+
 fn parse_refs(raw: &[String]) -> Result<Vec<SkillRef>, String> {
     raw.iter().map(|item| parse_ref(item)).collect()
 }
@@ -327,10 +331,7 @@ pub fn skill_list(
 }
 
 /// 技能详情：正文、资料、来源、文件树、库内路径与部署位置。
-pub fn skill_get(
-    runtime: &HostRuntime,
-    reference: String,
-) -> Result<SkillDetail, String> {
+pub fn skill_get(runtime: &HostRuntime, reference: String) -> Result<SkillDetail, String> {
     let ctx = runtime.get()?;
     let root = root_of(&ctx)?;
     let reference = parse_ref(&reference)?;
@@ -454,6 +455,7 @@ pub fn skill_set(
         oses: oses.map(|arg| arg.to_decl()),
     };
     manage::update_meta(&root, &reference, &update).map_err(|err| err.to_string())?;
+    live_sync(&ctx, &reference);
     summary_of(&root, &reference)
 }
 
@@ -511,10 +513,7 @@ pub fn skill_tag_rename(
 }
 
 /// 全库删除标签关联（两域生效，不删除技能）。
-pub fn skill_tag_remove(
-    runtime: &HostRuntime,
-    tag: String,
-) -> Result<TagRemoveResult, String> {
+pub fn skill_tag_remove(runtime: &HostRuntime, tag: String) -> Result<TagRemoveResult, String> {
     let ctx = runtime.get()?;
     let root = root_of(&ctx)?;
     let affected = manage::remove_tag(&root, &tag).map_err(|err| err.to_string())?;
@@ -651,6 +650,7 @@ pub fn skill_translation_set(
     let reference = parse_ref(&reference)?;
     let dir = manage::locate(&root, &reference).map_err(|err| err.to_string())?;
     write_translation(&dir, &content).map_err(|err| err.to_string())?;
+    live_sync(&ctx, &reference);
     translation_view(&root, &reference)
 }
 
@@ -746,6 +746,7 @@ pub fn skill_overlay_set(
         content.as_bytes(),
     )
     .map_err(|err| err.to_string())?;
+    live_sync(&ctx, &reference);
     Ok(OverlayWriteView {
         skill: reference.to_string(),
         agent,

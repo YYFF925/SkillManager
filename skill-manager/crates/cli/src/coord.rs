@@ -376,6 +376,15 @@ pub fn to_invoke(command: &Command) -> Option<(String, Value)> {
                 "hermes_disable_preset".into(),
                 json!({ "profile": args.profile, "preset_id": args.preset_id }),
             )),
+            HermesAction::Save(args) => Some((
+                "hermes_write".into(),
+                json!({
+                    "profile": args.profile,
+                    "name": args.name,
+                    "file": args.file,
+                    "content": read_maybe_file(args.from.as_ref(), args.stdin)?,
+                }),
+            )),
             HermesAction::Identity(_)
             | HermesAction::Profiles
             | HermesAction::Read(_)
@@ -479,7 +488,11 @@ pub fn is_write(command: &Command) -> bool {
         ),
         Command::Hermes(cmd) => matches!(
             cmd.action,
-            HermesAction::Enable(_) | HermesAction::Disable(_)
+            HermesAction::Enable(_)
+                | HermesAction::Disable(_)
+                | HermesAction::EnablePreset(_)
+                | HermesAction::DisablePreset(_)
+                | HermesAction::Save(_)
         ),
         Command::Instruction(cmd) => matches!(cmd.action, InstructionAction::Set(_)),
         Command::Tool(cmd) => !matches!(

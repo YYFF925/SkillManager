@@ -323,6 +323,11 @@ impl<'a> DeploymentService<'a> {
 
         let previous_hash = hash_dir_excluding_sidecars(&copy_path)?;
         write_artifact(&copy_path, &composed.files)?;
+        if is_hermes_pool_target(&target.as_str()) {
+            if let Some(skills_dir) = copy_path.parent() {
+                crate::hermes::lock::lock_skill(skills_dir, &entry.name)?;
+            }
+        }
         let record = record_ok(
             entry.domain,
             &entry.name,

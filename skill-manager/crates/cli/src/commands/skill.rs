@@ -8,12 +8,12 @@ use std::path::PathBuf;
 use std::str::FromStr;
 
 use clap::{Args, Subcommand, ValueEnum};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use skill_manager_core::deploy::DeploymentService;
-use skill_manager_core::domain::{names_equal, Domain, SkillRef};
+use skill_manager_core::domain::{Domain, SkillRef, names_equal};
 use skill_manager_core::manager::{
-    self, list_overlays, read_overlay, read_translation, remove_overlay, remove_translation,
-    write_overlay, write_translation, SupportDecl,
+    self, SupportDecl, list_overlays, read_overlay, read_translation, remove_overlay,
+    remove_translation, write_overlay, write_translation,
 };
 use skill_manager_core::vault::index::{
     AgentSupport, CategoryFilter, DeploymentView, ReadLang, SearchQuery, SkillEntry, SkillIndex,
@@ -61,7 +61,7 @@ pub enum SkillAction {
     /// 覆盖层维护。
     #[command(subcommand)]
     Overlay(OverlayCommand),
-    /// 收编 Hermes 档案独有技能到龙虾库并部署 default 档案。
+    /// 把 Hermes 档案未升格技能升格到龙虾库并部署 default 档案。
     AdoptHermes(AdoptHermesArgs),
     /// 获取并列出来源仓库的技能候选（不入库；真实进度与可取消）。
     Preview(super::acquire::PreviewArgs),
@@ -786,6 +786,7 @@ fn set(ctx: &AppContext, args: SetArgs) -> Result<(CliResult, String)> {
         "\n  {}",
         support_text(&summary.oses, "支持的系统")
     ));
+    append_live_sync(ctx, &reference, &mut human);
     Ok((CliResult::from_data(&data), human))
 }
 
@@ -1056,7 +1057,8 @@ fn translation(ctx: &AppContext, command: TranslationCommand) -> Result<(CliResu
                 "exists": true,
                 "translation_stale": summary.translation_stale,
             });
-            let human = format!("已按当前原文保存 {reference} 的中文译文");
+            let mut human = format!("已按当前原文保存 {reference} 的中文译文");
+            append_live_sync(ctx, &reference, &mut human);
             Ok((CliResult::from_data(&data), human))
         }
         TranslationCommand::Remove(args) => {
@@ -1161,11 +1163,12 @@ fn overlay(ctx: &AppContext, command: OverlayCommand) -> Result<(CliResult, Stri
                 "path": args.path,
                 "written": true,
             });
-            let human = format!(
+            let mut human = format!(
                 "已写入 {reference} 的覆盖层 {}（{}）",
                 args.path,
                 dimension_label(&args.agent, &args.os)
             );
+            append_live_sync(ctx, &reference, &mut human);
             Ok((CliResult::from_data(&data), human))
         }
         OverlayCommand::Remove(args) => {
@@ -1204,5 +1207,17 @@ fn dimension_label(agent: &Option<String>, os: &Option<String>) -> String {
         (Some(agent), None) => format!("{agent} · 通用系统"),
         (None, Some(os)) => format!("通用 Agent · {os}"),
         (None, None) => "通用".to_string(),
+    }
+}
+
+fn append_live_sync(ctx: &AppContext, reference: &SkillRef, human: &mut String) {
+    match skill_manager_core::hermes::refresh_lobster_copies(ctx, reference) {
+        Ok(notes) => {
+            for note in notes {
+                human.push('\n');
+                human.push_str(&note);
+            }
+        }
+        Err(err) => human.push_str(&format!("\n刷新 Hermes 副本失败：{err}")),
     }
 }
