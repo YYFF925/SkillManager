@@ -30,6 +30,29 @@
 - Q: 是否恢复用 Vault 覆盖本机 `SOUL.md`？ → A: **否。** 2026-12-02 撤回覆盖合同仍然有效。本规格不把库内 `hermes-identity/` 当作人格真值，也不在 `sync pull` 时盖磁盘上的核心 SOUL。
 - Q: 匹配到的 SOUL 片段如何到达 bot？ → A: **本轮自动带上，不指望 bot 先想起去查。** 若只提供 MCP 让 bot 自己调，失败模式与「技能里写了规范却不加载」相同。插件在本轮开始前根据当前任务选出相关片段并注入；MCP 仍保留给「标题目录、显式补查、把少用能力收成知识」这些主动查询。
 
+### 可行性调查（2026-12-04）
+
+问了三件事：Hermes 上能不能做渐进式 SOUL；市场上有没有现成同类插件；GitHub / 其他 bot 运行时有没有现成实现。目录当时约 2849 个插件（[Marketplace](https://hermes-agent.nousresearch.com/marketplace)，目录 JSON 生成于 2026-12-04）。
+
+**能做，但不是把 `SOUL.md` 本身拆开。** Hermes 把 `SOUL.md` 在会话开始时冻进系统提示第 1 槽，为了提示词缓存，会话中途不能改这份快照（官方 Prompt Assembly、moment 插件都写明了这一点）。插件允许的注入口是 `pre_llm_call`：返回的文字追加到**本轮用户消息**，默认单次约 1 万字符，超时跳过、不挡轮次。`mood` 用同一钩子做关键词注入，自称约 7 毫秒、不加模型。因此「短核心 SOUL + 本轮按任务带上片段」走插件钩子是 Hermes 支持的路；指望运行时把 `SOUL.md` 渐进展开，官方没有这个接口。
+
+**市场上没有「渐进式 SOUL」这个产品。** 和 SOUL 有关的插件都在做别的事：
+
+| 插件 | 实际做什么 | 和本需求的距离 |
+|---|---|---|
+| soul-finder、identity、exoself、bot-forge | 生成、编辑、同步或写入整份 `SOUL.md` | 管整份人格文件，不按任务拆 |
+| moment | 会话中途发现 SOUL/记忆文件变了，把差额塞进本轮 | 漂移通知，不是按任务选片段 |
+| commonplace | `RULES.md` **每轮全文**注入；条目另做关键词召回 | 常驻义务仍是整份进上下文，正好是我们要避免的 |
+| oathkeeper | 誓言写入每轮；`never/always` 在工具边界硬挡 | 机器执行的短禁令，不是「漫画怎么存放」这种长义务；而且是每会话都带上 |
+| nachos | 系统提示里放记忆**标题目录**，正文用工具再拉；请求路径不加 LLM；明确不管 SOUL | **形态最像**（目录常在、正文按需），但是记忆层，不是身份层 |
+| profile-pane | 跨档案复制 SOUL 的整份或章节 | 同步，不是渐进展示 |
+
+GitHub 上：protoAgent 提过「插件贡献可按需加载的 SOUL 片段」，随即关闭，理由是和 `load_skill` 重复。OpenClaw 的 `SOUL.md` 仍是会话启动整份注入（单文件有上限），按需检索的是日记记忆，不是 SOUL。mimic-ai 的 persona fragments 是可组合人格提示，不是 Hermes 插件，也不按当前任务自动挑选。
+
+** Hermes 官方自己的渐进展示是技能索引 + `skill_view`，以及进入子目录时才加载的 `AGENTS.md`。** 官方还写：任务相关的流程和偏好应进技能，记忆只放「每轮都成立」的事实。把存放结构写成技能，失败点是 bot 经常不加载——这是本规格要绕开的，不是官方已经修好的。
+
+结论：第一版应做一个 **SkillManager 的 Hermes 插件**，用 `pre_llm_call` 按标题/触发做快速匹配并注入片段；不要改 Hermes 核心，不要复用 commonplace 那种整份 RULES。Nachos 的「目录常在、正文按需」可借鉴到标题目录，但 SOUL 片段不能只靠 bot 自己 `recall`。oathkeeper 只适合真正能在工具边界执行的短禁令（例如不许改锁定技能），不能替代片段。
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - 直接管理 Hermes 档案里的技能 (Priority: P1)
