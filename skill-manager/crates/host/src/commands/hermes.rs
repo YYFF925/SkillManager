@@ -89,6 +89,21 @@ pub fn hermes_read(
     })
 }
 
+/// 保存档案技能文件。未升格写该档案磁盘；已升格写库并刷新未暂停副本。
+pub fn hermes_write(
+    runtime: &HostRuntime,
+    profile: String,
+    name: String,
+    file: Option<String>,
+    content: String,
+) -> Result<skill_manager_core::deploy::local_skills::LocalSkillRead, String> {
+    run_with(runtime, |service| {
+        service
+            .save(&profile, &name, file.as_deref(), &content)
+            .map_err(|err| err.to_string())
+    })
+}
+
 /// 本机现有档案（default 与具名档案）。
 pub fn hermes_profiles(runtime: &HostRuntime) -> Result<HermesProfilesView, String> {
     run_with(runtime, |service| {

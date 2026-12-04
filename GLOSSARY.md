@@ -5,14 +5,14 @@ Skill Manager 管理用户维护的 Skill 库，并将 Skill 部署到 Code Agen
 ## Language
 
 **Skill（技能）**:
-库中被独立维护和部署的能力单元。
+被独立维护的能力单元。编码技能在 SkillManagerVault 编码库中维护并部署；Hermes 技能可以先只存在于档案现场，升格后才进入龙虾库。
 
 **SkillManagerVault（统一技能库）**:
 名称于 2026-10-16 由用户统一。
 用户拥有并持续维护的唯一逻辑技能库，内含编码与龙虾两个管理域以及预设、指令源、工具共享资料。各电脑的本地克隆属于同一个 SkillManagerVault，通过它自己的远端共享内容，不是彼此的技能上游，也不各建一套独立中央库。
 
 **Library（技能库）**:
-SkillManagerVault 中按管理域划分的 Skill 集合，包含技能内容及其 Manager layer（管理层）；编码库与龙虾库属于同一个 SkillManagerVault，不是两个独立的 Git 仓库。两域分别管理技能与部署范围，编码库技能需先明确进入龙虾库，才能部署给龙虾 Agent。
+SkillManagerVault 中按管理域划分的 Skill 集合，包含技能内容及其 Manager layer（管理层）；编码库与龙虾库属于同一个 SkillManagerVault，不是两个独立的 Git 仓库。编码库技能仍须先进入编码库再部署给编码 Agent。龙虾库不再是 Hermes 技能存在的前提：档案现场可以有未升格技能；只有升格后的技能才进入龙虾库并随库跨机维护。详见 [004](specs/004-hermes-archive-center/spec.md)。
 
 **Upstream repository（上游仓库）**:
 为某个库内技能提供来源内容及后续版本的仓库，来源关系保存在 SkillManagerVault 中并随库共享。上游也可以由用户自己维护或托管在 Gitea，角色由内容流向决定，不按作者或托管平台区分。
@@ -61,10 +61,19 @@ _Avoid_: overly
 已登记来源仓库后来出现的新技能候选，不等于其中所有尚未入库的技能，也不等于已经完成入库或部署。只有明确“不入库并记住”才形成拒绝决定，未选择或返回不算拒绝。来源仓库中位于 `.agents/skills/` 下的技能不进入新增候选。
 
 **Hermes profile（Hermes 档案）**:
-Hermes 中独立的配置与数据目录，各 Agent 可使用各自档案运行；管理器按档案查看和配置启用的技能，各档案共用库内一份内容；档案详情只读，编辑在技能库进行。定义参见 [Hermes 官方档案说明](https://hermes-agent.nousresearch.com/docs/user-guide/profiles)。
+Hermes 中独立的配置与数据目录，各 Agent 可使用各自档案运行。档案是该 bot 的技能现场：未升格技能直接在档案里阅读和修改；已升格技能以库为跨机原件，部署到档案后锁定。定义参见 [Hermes 官方档案说明](https://hermes-agent.nousresearch.com/docs/user-guide/profiles)。行为以 [004](specs/004-hermes-archive-center/spec.md) 为准（取代 002 中「档案详情只读、编辑回技能库」）。
+
+**Promotion（升格）**:
+把某档案现场中的技能纳入 SkillManagerVault 龙虾域，成为可跨机维护的库管技能，并在已部署的 Hermes 副本上锁定。未升格技能不进库、不随库同步。
+
+**Core SOUL（核心 SOUL）**:
+档案自己的 `SOUL.md`：短身份、语气、永远成立的底线。每轮都在。Skill Manager 不以库内 `hermes-identity/` 覆盖这份文件（002 FR-061 的覆盖合同仍撤回）。
+
+**SOUL fragment（SOUL 片段 / 渐进式 SOUL）**:
+属于某个档案的一条常驻义务。作者只写标题和正文（与写 SOUL 小节相同）；系统保存时从中抽出匹配用语，本轮用户原话命中则带上正文，同一会话内一旦带过则后续轮保持有效。作者不必另设计匹配词。不是技能，也不是单独的「规则」类型。匹配规则见 [004](specs/004-hermes-archive-center/spec.md)。
 
 **Hermes identity（Hermes 人格源）**:
-已撤回。各档案 `SOUL.md` 由 Hermes 自身管理；Skill Manager 不再维护库内人格源，也不覆盖本机 SOUL。档案选择显示名仍优先读 `profile.yaml` 的 title，可回退读取 Hermes 已有 `SOUL.md` 首标题。不管理 `config.yaml`、`agent.system_prompt` 或档案生命周期。
+已撤回的**整份覆盖**能力：不再用库内 `hermes-identity/` 无条件覆盖各档案 `SOUL.md`。档案选择显示名仍优先读 `profile.yaml` 的 title，可回退读取核心 `SOUL.md` 首标题。不管理 `config.yaml`、`agent.system_prompt` 或档案生命周期。渐进式 SOUL 片段是 004 的新层，不是这份覆盖合同改名。
 
 **Tool record（工具登记）**:
 工具中心的共享资料（登记条目、简介、维护指南、版本检查命令）与本机安装记录（版本、安装方式、路径、检查状态）的组合；共享部分随 SkillManagerVault 同步，安装记录各机独立。工具程序本身不在同步范围，实际安装由外部 Agent 执行。版本检查命令由 Agent 按工具实际情况编写，软件执行命令并对比版本，不内置按来源类型的解析。

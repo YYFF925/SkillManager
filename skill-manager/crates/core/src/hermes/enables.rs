@@ -36,6 +36,37 @@ pub(crate) enum LinkState {
     Real,
 }
 
+/// 未升格技能的启停：启用要求目录已在该档案；禁用删除该档案里的唯一副本，不写库。
+fn toggle_unpromoted(skills_dir: &Path, name: &str, enabled: bool) -> Result<HermesItem> {
+    validate_skill_name(name)?;
+    let link = scan_skill_dirs(skills_dir)
+        .into_iter()
+        .find(|(found, _)| names_equal(found, name))
+        .map(|(_, path)| path)
+        .unwrap_or_else(|| skills_dir.join(name));
+    match link_state(&link) {
+        LinkState::Real if enabled => Ok(HermesItem {
+            name: name.to_string(),
+            ok: true,
+            enabled: true,
+            message: Some("未升格技能已在该档案目录中".into()),
+        }),
+        LinkState::Real => {
+            std::fs::remove_dir_all(&link).map_err(|err| CoreError::io(link.clone(), err))?;
+            Ok(HermesItem {
+                name: name.to_string(),
+                ok: true,
+                enabled: false,
+                message: Some("已删除该档案中的未升格技能（未写入龙虾库）".into()),
+            })
+        }
+        _ if enabled => Err(CoreError::other(format!(
+            "未升格技能不在该档案目录中，无法启用：{name}"
+        ))),
+        _ => Err(CoreError::other(format!("档案中没有该未升格技能：{name}"))),
+    }
+}
+
 pub(crate) fn link_state(path: &Path) -> LinkState {
     match std::fs::symlink_metadata(path) {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => LinkState::Missing,
@@ -101,8 +132,10 @@ pub struct ProfileSkillView {
     /// 已部署到 default 档案（档案共用库内容的来源）。
     pub in_default_pool: bool,
     pub enabled: bool,
-    /// 档案自有、尚未收编（未受管）的技能。
+    /// 档案自有、尚未升格（未受管）的技能。
     pub needs_adoption: bool,
+    /// 该档案 `skills/.usage.json` 中该技能已锁定。
+    pub locked: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -189,6 +222,52 @@ impl<'a> HermesService<'a> {
             .map(|(_, path)| path)
             .ok_or_else(|| CoreError::other(format!("档案中没有该技能：{profile}/{name}")))?;
         crate::deploy::local_skills::read_skill_dir(&path, file)
+    }
+
+    /// 保存档案技能文件。未升格只写该档案磁盘；已升格写库内原件并刷新未暂停的 Hermes 副本。
+    pub fn save(
+        &self,
+        profile: &str,
+        name: &str,
+        file: Option<&str>,
+        content: &str,
+    ) -> Result<crate::deploy::local_skills::LocalSkillRead> {
+        validate_skill_name(name)?;
+        let info = resolve_profile(self.root(), profile)?;
+        let path = scan_skill_dirs(&info.skills_dir)
+            .into_iter()
+            .find(|(found, _)| names_equal(found, name))
+            .map(|(_, path)| path)
+            .ok_or_else(|| CoreError::other(format!("档案中没有该技能：{profile}/{name}")))?;
+        let library = self.library()?;
+        let reference = SkillRef {
+            domain: Domain::Lobster,
+            name: name.to_string(),
+        };
+        let in_library = library.as_ref().and_then(|index| index.get(&reference));
+        if let (Some(vault_root), Some(entry)) = (self.vault_root(), in_library) {
+            let view = crate::deploy::local_skills::write_skill_dir(&entry.dir, file, content)?;
+            let service = crate::deploy::DeploymentService::new(
+                vault_root.to_path_buf(),
+                self.resolver(),
+                self.state(),
+            );
+            let report = service.sync(Some(&reference), None, false)?;
+            let hard: Vec<String> = report
+                .failures
+                .iter()
+                .filter(|item| !super::is_paused_copy_message(&item.message))
+                .map(|item| item.message.clone())
+                .collect();
+            if !hard.is_empty() {
+                return Err(CoreError::other(format!(
+                    "已写入龙虾库，但刷新 Hermes 副本未完成：{}",
+                    hard.join("；")
+                )));
+            }
+            return Ok(view);
+        }
+        crate::deploy::local_skills::write_skill_dir(&path, file, content)
     }
 
     pub fn new(
@@ -399,6 +478,10 @@ impl<'a> HermesService<'a> {
             out.push(view);
         }
 
+        for view in &mut out {
+            view.locked = super::lock::is_locked(&info.skills_dir, &view.name);
+        }
+
         Ok(out)
     }
 
@@ -406,7 +489,7 @@ impl<'a> HermesService<'a> {
     // enable / disable
     // -----------------------------------------------------------------------
 
-    /// 为具名档案批量启用或禁用技能。
+    /// 为档案批量启用或禁用技能。未升格技能的禁用会删除该档案里的唯一副本，不写库。
     pub fn set_enabled(
         &self,
         profile: &str,
@@ -414,21 +497,73 @@ impl<'a> HermesService<'a> {
         enabled: bool,
     ) -> Result<Vec<HermesItem>> {
         let info = resolve_profile(&self.root, profile)?;
+        let library = self.library()?;
         if info.is_default() {
-            return Err(CoreError::other(
-                "default 档案的技能由 `hermes:default` 部署记录表达；请用 `deploy`/`deploy undo` 维护",
-            ));
+            return self.set_enabled_default(&info, library.as_ref(), names, enabled);
         }
-        let library = self.library()?.ok_or_else(|| {
-            CoreError::other("尚未接入 SkillManagerVault：档案启用需要库内技能内容")
-        })?;
         let disabled = read_disabled(&info.home);
         let default_dir = self.default_skills_dir();
 
         let mut items = Vec::new();
         for name in names {
-            let result = self.set_one(&info, &library, &disabled, &default_dir, name, enabled);
+            let reference = SkillRef {
+                domain: Domain::Lobster,
+                name: name.clone(),
+            };
+            let in_library = library
+                .as_ref()
+                .and_then(|index| index.get(&reference))
+                .is_some();
+            let result = if in_library {
+                let Some(index) = library.as_ref() else {
+                    return Err(CoreError::other(
+                        "尚未接入 SkillManagerVault：档案启用需要库内技能内容",
+                    ));
+                };
+                self.set_one(&info, index, &disabled, &default_dir, name, enabled)
+            } else {
+                toggle_unpromoted(&info.skills_dir, name, enabled)
+            };
             items.push(match result {
+                Ok(item) => item,
+                Err(err) => HermesItem {
+                    name: name.clone(),
+                    ok: false,
+                    enabled: !enabled,
+                    message: Some(err.to_string()),
+                },
+            });
+        }
+        Ok(items)
+    }
+
+    fn set_enabled_default(
+        &self,
+        info: &ProfileInfo,
+        library: Option<&SkillIndex>,
+        names: &[String],
+        enabled: bool,
+    ) -> Result<Vec<HermesItem>> {
+        let mut items = Vec::new();
+        for name in names {
+            let reference = SkillRef {
+                domain: Domain::Lobster,
+                name: name.clone(),
+            };
+            let in_library = library.and_then(|index| index.get(&reference)).is_some();
+            if in_library {
+                items.push(HermesItem {
+                    name: name.clone(),
+                    ok: false,
+                    enabled: !enabled,
+                    message: Some(
+                        "default 档案的库管技能由 `hermes:default` 部署记录表达；请用 `deploy`/`deploy undo` 维护"
+                            .into(),
+                    ),
+                });
+                continue;
+            }
+            items.push(match toggle_unpromoted(&info.skills_dir, name, enabled) {
                 Ok(item) => item,
                 Err(err) => HermesItem {
                     name: name.clone(),
@@ -455,11 +590,10 @@ impl<'a> HermesService<'a> {
             domain: Domain::Lobster,
             name: name.to_string(),
         };
-        let entry = library.get(&reference).ok_or_else(|| {
-            CoreError::other(format!(
-                "技能不在龙虾库：{reference}（档案共用库内技能内容）"
-            ))
-        })?;
+        if library.get(&reference).is_none() {
+            return toggle_unpromoted(&info.skills_dir, name, enabled);
+        }
+        let entry = library.get(&reference).expect("just checked");
         if let Some(reason) = &entry.manager_error {
             return Err(CoreError::other(format!(
                 "管理资料读取失败，拒绝变更启用：{reason}"
@@ -528,6 +662,7 @@ impl<'a> HermesService<'a> {
             }
             self.state
                 .set_hermes_enable(&info.name, Domain::Lobster, name)?;
+            crate::hermes::lock::lock_skill(&info.skills_dir, name)?;
             return Ok(HermesItem {
                 name: name.to_string(),
                 ok: true,
@@ -761,26 +896,26 @@ pub fn refresh_named_profile_copies(
         match link_state(&dest) {
             LinkState::Symlink(_) | LinkState::Missing => {
                 replace_dir_from(source, &dest)?;
-                continue;
             }
-            LinkState::Real => {}
+            LinkState::Real => {
+                let dest_hash = hash_dir_excluding_sidecars(&dest)?;
+                let source_hash = hash_dir_excluding_sidecars(source)?;
+                if dest_hash.as_deref() != source_hash.as_deref() {
+                    let in_sync_with_old = match (dest_hash.as_deref(), previous_content_hash) {
+                        (Some(current), Some(old)) => current == old,
+                        _ => false,
+                    };
+                    if overwrite || in_sync_with_old {
+                        replace_dir_from(source, &dest)?;
+                    } else {
+                        notes.push(format!(
+                            "档案 {profile} 的 {name} 副本已相对库内容改动，未覆盖（确认按库覆盖请用 deploy sync --overwrite-local）"
+                        ));
+                    }
+                }
+            }
         }
-        let dest_hash = hash_dir_excluding_sidecars(&dest)?;
-        let source_hash = hash_dir_excluding_sidecars(source)?;
-        if dest_hash.as_deref() == source_hash.as_deref() {
-            continue;
-        }
-        let in_sync_with_old = match (dest_hash.as_deref(), previous_content_hash) {
-            (Some(current), Some(old)) => current == old,
-            _ => false,
-        };
-        if overwrite || in_sync_with_old {
-            replace_dir_from(source, &dest)?;
-        } else {
-            notes.push(format!(
-                "档案 {profile} 的 {name} 副本已相对库内容改动，未覆盖（确认按库覆盖请用 deploy sync --overwrite-local）"
-            ));
-        }
+        crate::hermes::lock::lock_skill(&info.skills_dir, name)?;
     }
     Ok(notes)
 }
@@ -851,6 +986,7 @@ fn base_view(
             in_default_pool,
             enabled,
             needs_adoption,
+            locked: false,
             path,
             comment: entry.comment.clone(),
             category: entry.category.clone(),
@@ -873,6 +1009,7 @@ fn base_view(
             in_default_pool,
             enabled,
             needs_adoption,
+            locked: false,
             path: path.clone(),
             comment: None,
             category: None,
@@ -1069,6 +1206,7 @@ mod tests {
             in_default_pool: true,
             enabled: true,
             needs_adoption: false,
+            locked: false,
             path: None,
             comment: Some("服务器管理".to_string()),
             category: Some("运维".to_string()),
@@ -1123,6 +1261,7 @@ mod tests {
             in_default_pool: false,
             enabled: false,
             needs_adoption: true,
+            locked: false,
             path: Some("/tmp/alpha".to_string()),
             comment: None,
             category: None,

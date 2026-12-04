@@ -12,11 +12,11 @@ use crate::deploy::agent_config::is_within;
 use crate::deploy::apply::DeploymentService;
 use crate::deploy::compose::remove_path;
 use crate::deploy::targets::TargetResolver;
-use crate::domain::{validate_skill_name, Target};
+use crate::domain::{Target, validate_skill_name};
 use crate::error::{CoreError, Result};
 use crate::output::ItemError;
-use crate::state::deployments::{DeploymentRecord, DeploymentStatus};
 use crate::state::StateStore;
+use crate::state::deployments::{DeploymentRecord, DeploymentStatus};
 use crate::vault::index::SkillIndex;
 use crate::vault::index::file_tree;
 use crate::vault::scan;
@@ -99,7 +99,11 @@ impl<'a> LocalSkillService<'a> {
             return Ok(Vec::new());
         }
         let records = self.records_for(target)?;
-        let library = self.vault_root.as_ref().map(SkillIndex::build).transpose()?;
+        let library = self
+            .vault_root
+            .as_ref()
+            .map(SkillIndex::build)
+            .transpose()?;
         let mut out = Vec::new();
         for entry in std::fs::read_dir(&dir).map_err(|err| CoreError::io(dir.clone(), err))? {
             let entry = entry.map_err(|err| CoreError::io(dir.clone(), err))?;
@@ -129,9 +133,9 @@ impl<'a> LocalSkillService<'a> {
 
         for name in names {
             if let Err(err) = validate_skill_name(name) {
-                outcome.errors.push(
-                    ItemError::new(format!("技能名不合法：{err}")).skill(name.clone()),
-                );
+                outcome
+                    .errors
+                    .push(ItemError::new(format!("技能名不合法：{err}")).skill(name.clone()));
                 continue;
             }
             let candidate = dir.join(name);
@@ -163,9 +167,9 @@ impl<'a> LocalSkillService<'a> {
             }
 
             if let Err(err) = remove_path(&candidate) {
-                outcome.errors.push(
-                    ItemError::from_error(&err).skill(name.clone()),
-                );
+                outcome
+                    .errors
+                    .push(ItemError::from_error(&err).skill(name.clone()));
                 continue;
             }
             outcome.removed.push(LocalSkillView {
@@ -197,7 +201,11 @@ impl<'a> LocalSkillService<'a> {
         };
         let reference = record.reference();
         let service = DeploymentService::new(root.clone(), self.resolver, self.state);
-        let report = service.undo(std::slice::from_ref(&reference), std::slice::from_ref(target), false)?;
+        let report = service.undo(
+            std::slice::from_ref(&reference),
+            std::slice::from_ref(target),
+            false,
+        )?;
         for item in report.items {
             outcome.removed.push(LocalSkillView {
                 name: item_skill_name(&item.skill).to_string(),
@@ -249,7 +257,9 @@ impl<'a> LocalSkillService<'a> {
                     library_skill: Some(library_skill),
                     library_exists: entry.is_some(),
                     comment: entry.and_then(|entry| entry.comment.clone()),
-                    deployment_blocks: entry.map(|entry| entry.deployment_blocks()).unwrap_or_default(),
+                    deployment_blocks: entry
+                        .map(|entry| entry.deployment_blocks())
+                        .unwrap_or_default(),
                 }
             }
             None => LocalSkillView {
@@ -267,9 +277,17 @@ impl<'a> LocalSkillService<'a> {
     }
 }
 
-fn collect_file_paths(nodes: &[crate::vault::index::FileNode], prefix: &str, files: &mut Vec<String>) {
+fn collect_file_paths(
+    nodes: &[crate::vault::index::FileNode],
+    prefix: &str,
+    files: &mut Vec<String>,
+) {
     for node in nodes {
-        let path = if prefix.is_empty() { node.name.clone() } else { format!("{prefix}/{}", node.name) };
+        let path = if prefix.is_empty() {
+            node.name.clone()
+        } else {
+            format!("{prefix}/{}", node.name)
+        };
         if node.is_dir {
             collect_file_paths(&node.children, &path, files);
         } else {
@@ -284,9 +302,9 @@ pub(crate) fn find_record<'r>(
     candidate: &Path,
 ) -> Option<&'r DeploymentRecord> {
     let candidate = canonical_or_self(candidate);
-    records.iter().find(|record| {
-        canonical_or_self(Path::new(&record.target_path)) == candidate
-    })
+    records
+        .iter()
+        .find(|record| canonical_or_self(Path::new(&record.target_path)) == candidate)
 }
 
 fn canonical_or_self(path: &Path) -> PathBuf {
@@ -299,23 +317,61 @@ fn item_skill_name(skill: &str) -> &str {
 
 /// 复用本机技能文件读取与目录边界，用于普通目标和 Hermes 档案。
 pub(crate) fn read_skill_dir(dir: &Path, file: Option<&str>) -> Result<LocalSkillRead> {
-        let (_, entry) = scan::entry_file(&dir)
-            .ok_or_else(|| CoreError::other(format!("该目标下没有技能入口：{}", dir.display())))?;
-        let file = file.unwrap_or(entry);
-        let path = dir.join(file);
-        if !is_within(&dir, &path) {
-            return Err(CoreError::other(format!("只能阅读技能目录内的文件：{file}")));
-        }
-        let bytes = std::fs::read(&path).map_err(|err| CoreError::io(path.clone(), err))?;
-        let size = bytes.len() as u64;
-        let mut files = Vec::new();
-        collect_file_paths(&file_tree(&dir)?, "", &mut files);
-        Ok(LocalSkillRead {
-            name: dir.file_name().unwrap_or_default().to_string_lossy().into_owned(),
-            path: dir.display().to_string(),
-            file: file.to_string(),
-            text: String::from_utf8(bytes).ok(),
-            size,
-            files,
-        })
+    let (_, entry) = scan::entry_file(&dir)
+        .ok_or_else(|| CoreError::other(format!("该目标下没有技能入口：{}", dir.display())))?;
+    let file = file.unwrap_or(entry);
+    let path = dir.join(file);
+    if !is_within(&dir, &path) {
+        return Err(CoreError::other(format!(
+            "只能阅读技能目录内的文件：{file}"
+        )));
+    }
+    let bytes = std::fs::read(&path).map_err(|err| CoreError::io(path.clone(), err))?;
+    let size = bytes.len() as u64;
+    let mut files = Vec::new();
+    collect_file_paths(&file_tree(&dir)?, "", &mut files);
+    Ok(LocalSkillRead {
+        name: dir
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned(),
+        path: dir.display().to_string(),
+        file: file.to_string(),
+        text: String::from_utf8(bytes).ok(),
+        size,
+        files,
+    })
+}
+
+/// 写入技能目录内 UTF-8 文件。拒绝改写技能目录里的 `.usage.json` 旁路（锁定记录在档案级 `skills/.usage.json`）。
+pub(crate) fn write_skill_dir(
+    dir: &Path,
+    file: Option<&str>,
+    content: &str,
+) -> Result<LocalSkillRead> {
+    let (_, entry) = scan::entry_file(dir)
+        .ok_or_else(|| CoreError::other(format!("该目标下没有技能入口：{}", dir.display())))?;
+    let file = file.unwrap_or(entry);
+    if file == crate::deploy::compose::HERMES_SKILL_SIDECAR
+        || file.ends_with(&format!(
+            "/{}",
+            crate::deploy::compose::HERMES_SKILL_SIDECAR
+        ))
+    {
+        return Err(CoreError::other(
+            "不能改写 Hermes 技能旁路 .usage.json（锁定记录由档案级 skills/.usage.json 维护）",
+        ));
+    }
+    let path = dir.join(file);
+    if !is_within(dir, &path) {
+        return Err(CoreError::other(format!(
+            "只能改写技能目录内的文件：{file}"
+        )));
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|err| CoreError::io(parent.to_path_buf(), err))?;
+    }
+    std::fs::write(&path, content.as_bytes()).map_err(|err| CoreError::io(path.clone(), err))?;
+    read_skill_dir(dir, Some(&file))
 }

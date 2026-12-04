@@ -7,6 +7,7 @@ pub mod adopt;
 pub mod disabled;
 pub mod enables;
 pub mod identity;
+pub mod lock;
 pub mod profiles;
 
 use std::path::{Path, PathBuf};
@@ -21,6 +22,35 @@ pub use identity::{
     IDENTITY_DIR, IDENTITY_WITHDRAWN, IdentityScope, IdentityService, IdentitySourceView,
     IdentityTargetResult, LONG_SOUL_CHARS, compose_identity,
 };
+pub use lock::{is_locked, lock_skill};
+
+/// 暂停覆盖 / 档案漂移提示：保存仍成功，不得当成硬失败。
+pub fn is_paused_copy_message(message: &str) -> bool {
+    message.contains("外部修改") || message.contains("未覆盖") || message.contains("相对库内容改动")
+}
+
+/// 库管龙虾技能保存后刷新未暂停的 Hermes 副本。暂停项保留并作为提示返回。
+pub fn refresh_lobster_copies(
+    ctx: &crate::context::AppContext,
+    reference: &crate::domain::SkillRef,
+) -> crate::error::Result<Vec<String>> {
+    if reference.domain != crate::domain::Domain::Lobster {
+        return Ok(Vec::new());
+    }
+    let Some(vault) = ctx.vault_opt() else {
+        return Ok(Vec::new());
+    };
+    let resolver = ctx.target_resolver()?;
+    let service =
+        crate::deploy::DeploymentService::new(vault.root().to_path_buf(), &resolver, ctx.state());
+    let report = service.sync(Some(reference), None, false)?;
+    Ok(report
+        .failures
+        .into_iter()
+        .map(|item| item.message)
+        .collect())
+}
+
 pub use profiles::{
     DEFAULT_PROFILE, ProfileInfo, ProfileKind, discover_profiles, is_valid_profile_id,
     resolve_profile,

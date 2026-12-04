@@ -81,6 +81,7 @@ const ALLOWED: &[&str] = &[
     "hermes_profiles",
     "hermes_list",
     "hermes_read",
+    "hermes_write",
     "hermes_enable",
     "hermes_disable",
     "hermes_enable_preset",
@@ -752,6 +753,15 @@ fn tool_input_schema(name: &str) -> Value {
                 "name": str_prop("hermes_read：技能名"),
             }),
         ),
+        "hermes_write" => (
+            &["profile", "name", "content"],
+            json!({
+                "profile": str_prop("Hermes 档案"),
+                "name": str_prop("技能名"),
+                "file": str_prop("技能目录内相对路径；缺省为入口文件"),
+                "content": str_prop("要写入的全文"),
+            }),
+        ),
         "tool_get" | "tool_skill_candidates" => {
             (&["slug"], json!({ "slug": str_prop("工具 slug") }))
         }
@@ -845,13 +855,16 @@ fn tool_description(name: &str) -> &'static str {
         "hermes_profiles" => "本机 Hermes 档案列表",
         "hermes_list" => "列出某档案技能",
         "hermes_read" => "读取档案技能文件",
+        "hermes_write" => {
+            "保存档案技能文件。未升格写该档案磁盘；已升格写库并立刻刷新未暂停的 Hermes 副本"
+        }
         "hermes_enable" => "启用 Hermes 档案技能",
         "hermes_disable" => "停用 Hermes 档案技能",
         "hermes_enable_preset" => {
             "按龙虾预设为 Hermes 具名档案一键启用（未装进 default 则自动安装）"
         }
         "hermes_disable_preset" => "仅在当前 Hermes 具名档案禁用龙虾预设成员",
-        "hermes_adopt" => "收编 Hermes 档案技能入库",
+        "hermes_adopt" => "把 Hermes 档案未升格技能升格进龙虾库",
         "tool_list" => "工具中心清单（不含指南正文）",
         "tool_get" => "工具详情",
         "tool_check" => "检查工具版本与安装状态",
@@ -1001,6 +1014,7 @@ mod tests {
             "deploy_preset",
             "preset_create",
             "hermes_enable",
+            "hermes_write",
             "tool_check",
             "tool_register",
             "sync_pull",

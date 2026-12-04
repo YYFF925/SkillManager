@@ -731,8 +731,10 @@ export interface HermesSkillView {
   /** 已部署到 default 档案（档案共用库内容的来源）。 */
   in_default_pool: boolean;
   enabled: boolean;
-  /** 档案自有、尚未收编（未受管）的技能。 */
+  /** 档案自有、尚未升格（未受管）的技能。 */
   needs_adoption: boolean;
+  /** 该档案 `skills/.usage.json` 中该技能已锁定。 */
+  locked: boolean;
   path?: string;
   comment?: string;
   category?: string;
@@ -751,6 +753,16 @@ export interface HermesSkillView {
 
 export async function hermesRead(profile: string, name: string, file?: string): Promise<LocalSkillReadView> {
   return invoke("hermes_read", { profile, name, file });
+}
+
+/** 保存档案技能文件。未升格写该档案磁盘；已升格写库并刷新未暂停副本。 */
+export async function hermesSave(
+  profile: string,
+  name: string,
+  content: string,
+  file?: string,
+): Promise<LocalSkillReadView> {
+  return invoke("hermes_write", { profile, name, content, file });
 }
 
 export interface HermesSkillsView {
@@ -860,7 +872,7 @@ export async function hermesDisablePreset(
   return invoke<HermesPresetView>("hermes_disable_preset", { profile, presetId });
 }
 
-/** 收编档案独有技能到龙虾库并部署 default 档案。 */
+/** 把档案未升格技能升格到龙虾库并部署 default 档案。 */
 export async function hermesAdopt(
   profile: string,
   names: string[],
