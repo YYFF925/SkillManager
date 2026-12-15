@@ -127,11 +127,10 @@ skill-manager agent read-local shared <name>
 
 ## 配套维护 Skill
 
-`assets/skills/skill-manager-maintenance/` 是**单一**配套维护 Skill（库维护规范 + CLI 使用参考 +
-工具安装登记流程合一，见 research.md D9）。它按 FR-051 作为**普通上游技能**入库：以本仓库为上游、以
+`assets/skills/skill-manager-maintenance/` 是面向外部 Agent 的**只读维护与 Issue 提报** Skill：严格禁止外部 Agent 直接修改本地技能库、`SkillManagerVault` 或受管副本，也禁止推送同步；需要改进时必须只读诊断并向 `SkillManagerVault` GitHub 仓库提交包含问题详情、环境/场景与建议修改位置的完整 Issue，始终以上游库为唯一真值。桌面内置管理 Agent 则另行注入 `assets/skills/skill-manager-builtin-agent/`，经 Host 互斥工具保留本地直接改库（含 `skill file write/remove`）、刷新部署与 `sync push` 能力。`skill-manager-maintenance` 按 FR-051 作为**普通上游技能**入库：以本仓库为上游、以
 `skill-manager/assets/skills/skill-manager-maintenance` 为来源子路径执行 `skill import`；
 后续更新走既有 `skill check` / `skill update`，不新增专用分发机制。
-软件生成的维护任务/工具任务引用该技能的真实库内路径与"按其规范执行"，未入库时如实显示"未入库"。
+软件生成的维护任务引用 `skill-manager-maintenance` 的真实库内路径与只读提 Issue 规范，未入库时如实显示"未入库"。
 
 ## 已知缺口与未验证项
 

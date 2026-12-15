@@ -34,7 +34,7 @@ fn check_all(env: &TestEnv) -> Value {
 }
 
 #[test]
-fn upstream_delete_reports_paused_copy_as_partial() {
+fn upstream_delete_cleans_modified_copy_directly() {
     let env = TestEnv::new();
     let up = repo(&env);
     import(&env, &up, "tools/alpha", "code");
@@ -46,19 +46,17 @@ fn upstream_delete_reports_paused_copy_as_partial() {
     check_all(&env);
 
     let (code, result) = env.cli_json_raw(&["skill", "update", "code/alpha"]);
-    assert_eq!(code, 2, "{result}");
-    assert_eq!(result["result"], "partial");
+    assert_eq!(code, 0, "上游删除应直接清理库内条目与受管副本：{result}");
+    assert_eq!(result["result"], "success");
     assert_eq!(result["data"]["action"], "removed");
-    assert_eq!(result["errors"][0]["skill"], "code/alpha");
-    assert_eq!(result["errors"][0]["target"], "agent:codex");
-    assert!(result["errors"][0]["path"].as_str().unwrap().ends_with("alpha"));
+    assert!(result["errors"].as_array().unwrap().is_empty(), "{result}");
     assert!(!env.path("code/alpha").exists());
-    assert_eq!(std::fs::read_to_string(copy).unwrap(), "本地需要保留的修改");
-    assert_eq!(env.cli_json(&["deploy", "status", "--paused"])["deployments"].as_array().unwrap().len(), 1);
+    assert!(!copy.exists(), "受管副本应被直接清理");
+    assert!(env.cli_json(&["deploy", "status"])["deployments"].as_array().unwrap().is_empty());
 }
 
 #[test]
-fn repo_update_refreshes_only_existing_deployments_and_reports_pauses() {
+fn repo_update_refreshes_and_overwrites_existing_deployments_directly() {
     let env = TestEnv::new();
     let up = repo(&env);
     import(&env, &up, "tools/alpha", "code");
@@ -73,12 +71,12 @@ fn repo_update_refreshes_only_existing_deployments_and_reports_pauses() {
     up.commit("v2");
     check_all(&env);
     let (code, report) = env.cli_json_raw(&["skill", "update-repo", &up.url(), "--include-new", "tools/gamma", "--domain", "code", "--uncategorized"]);
-    assert_eq!(code, 2, "{report}");
+    assert_eq!(code, 0, "批量更新应按库直接覆盖所有受管副本：{report}");
     assert_eq!(std::fs::read_to_string(alpha).unwrap(), "alpha v2\n");
-    assert_eq!(std::fs::read_to_string(beta).unwrap(), "本地修改");
+    assert_eq!(std::fs::read_to_string(beta).unwrap(), "beta v2\n");
     assert!(env.path("code/gamma/SKILL.md").exists());
     assert!(!env.home.join(".codex/skills/gamma").exists());
-    assert_eq!(report["errors"][0]["skill"], "code/beta");
+    assert!(report["errors"].as_array().unwrap().is_empty());
 }
 
 #[test]
@@ -321,7 +319,7 @@ fn first_unselected_stays_out_of_new_and_later_addition_keeps_hint() {
 }
 
 #[test]
-fn paused_copy_is_not_overwritten_by_update() {
+fn modified_copy_is_overwritten_directly_by_update() {
     let env = TestEnv::new();
     let up = repo(&env);
     import(&env, &up, "tools/alpha", "code");
@@ -335,18 +333,18 @@ fn paused_copy_is_not_overwritten_by_update() {
     check_all(&env);
 
     let (code, result) = env.cli_json_raw(&["skill", "update", "code/alpha"]);
-    assert_ne!(code, 0, "部署同步暂停应如实报告未完成：{result}");
-    let message = result["errors"][0]["message"].as_str().unwrap();
-    assert!(message.contains("暂停"), "{message}");
-    assert_eq!(result["result"], "partial");
+    assert_eq!(code, 0, "上游更新应直接按库覆盖受管副本：{result}");
+    assert!(result["errors"].as_array().unwrap().is_empty(), "{result}");
+    assert_eq!(result["result"], "success");
     assert_eq!(result["data"]["action"], "updated");
-    assert_eq!(
-        std::fs::read_to_string(copy.join("SKILL.md")).unwrap(),
-        "用户手改的副本\n",
-        "暂停副本不被覆盖"
+    assert!(
+        std::fs::read_to_string(copy.join("SKILL.md"))
+            .unwrap()
+            .contains("alpha v2"),
+        "受管副本应已被新版直接覆盖"
     );
     let status = env.cli_json(&["deploy", "status", "--paused"]);
-    assert_eq!(status["deployments"].as_array().unwrap().len(), 1);
+    assert!(status["deployments"].as_array().unwrap().is_empty());
 }
 
 #[test]

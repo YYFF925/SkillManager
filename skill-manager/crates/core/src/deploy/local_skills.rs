@@ -1,7 +1,7 @@
 //! 本机目标技能列表与删除（T068）。
 //!
 //! 列出某目标（内置 Agent 目录或共享目录）下的技能，标注受管/仅本地（受管判定以本机部署记录与实际路径为依据）；
-//! 未受管项直接删除实际文件且不改库，受管项走 US3 的撤销与暂停规则，不把删除本机副本变成删库。
+//! 未受管项直接删除实际文件且不改库，受管项走 US3 的撤销规则，不把删除本机副本变成删库。
 //! 删除前做路径包含性校验：名字来自用户输入，越权路径会删掉技能目录之外的无关文件。
 
 use std::path::{Path, PathBuf};
@@ -15,7 +15,7 @@ use crate::deploy::targets::TargetResolver;
 use crate::domain::{validate_skill_name, Target};
 use crate::error::{CoreError, Result};
 use crate::output::ItemError;
-use crate::state::deployments::{DeploymentRecord, DeploymentStatus};
+use crate::state::deployments::DeploymentRecord;
 use crate::state::StateStore;
 use crate::vault::index::SkillIndex;
 use crate::vault::index::file_tree;
@@ -29,7 +29,7 @@ pub struct LocalSkillView {
     pub path: String,
     /// 受管：该 Agent 目标下存在指向此路径的本机部署记录。
     pub managed: bool,
-    /// `managed` / `local` / `paused_local_change`。
+    /// `managed` / `local`。
     pub status: &'static str,
     pub target: String,
     /// 受管项对应的库内技能引用 `domain/name`。
@@ -121,7 +121,7 @@ impl<'a> LocalSkillService<'a> {
         Ok(out)
     }
 
-    /// 单项/多选删除：未受管直接删除文件且不改库；受管走撤销与暂停规则。
+    /// 单项/多选删除：未受管直接删除文件且不改库；受管走撤销规则。
     pub fn delete(&self, target: &Target, names: &[String]) -> Result<LocalDeleteOutcome> {
         let dir = self.skills_dir(target)?;
         let records = self.records_for(target)?;
@@ -183,7 +183,7 @@ impl<'a> LocalSkillService<'a> {
         Ok(outcome)
     }
 
-    /// 受管项：调用 US3 撤销（保留库内技能）；外改副本按暂停规则拒绝并如实报告。
+    /// 受管项：调用 US3 撤销（保留库内技能）。
     fn undo_managed(
         &self,
         record: &DeploymentRecord,
@@ -241,10 +241,7 @@ impl<'a> LocalSkillService<'a> {
                     name,
                     path: path.display().to_string(),
                     managed: true,
-                    status: match record.status {
-                        DeploymentStatus::Ok => "managed",
-                        DeploymentStatus::PausedLocalChange => "paused_local_change",
-                    },
+                    status: "managed",
                     target: target.as_str(),
                     library_skill: Some(library_skill),
                     library_exists: entry.is_some(),

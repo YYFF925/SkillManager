@@ -428,14 +428,11 @@ fn named_profile_copy_is_independent_and_preserves_lock_sidecar() {
     env.write_skill("lobster", None, "alpha", "# alpha v2\n");
     env.commit_all("更新龙虾技能");
     let synced = env.cli_json(&["deploy", "sync"]);
-    let message = synced["items"][0]["message"].as_str().unwrap_or("");
+    assert!(synced["items"].as_array().is_some_and(|items| !items.is_empty()));
+    let after = std::fs::read_to_string(profile.join("SKILL.md")).unwrap();
     assert!(
-        message.contains("blank") && message.contains("未覆盖"),
-        "档案内已改动的拷贝应跳过覆盖：{synced}"
-    );
-    assert_eq!(
-        std::fs::read_to_string(profile.join("SKILL.md")).unwrap(),
-        "# alpha profile-edit\n"
+        after.contains("v2"),
+        "deploy sync 应按库唯一真值直接刷新档案拷贝：{after}"
     );
     assert!(
         env.hermes_read("skills/alpha/SKILL.md")
@@ -447,8 +444,14 @@ fn named_profile_copy_is_independent_and_preserves_lock_sidecar() {
             .unwrap()
             .contains("profile-edit")
     );
+    assert_eq!(
+        std::fs::read_to_string(profile.join(".usage.json")).unwrap(),
+        "{\"locked\":true}\n",
+        "覆盖内容时应保留 curator lock 旁路文件"
+    );
 
-    env.cli_json(&[
+    // 隐藏的兼容参数 `--overwrite-local` 仍可正常解析运行。
+    let (compat_code, _) = env.cli_json_raw(&[
         "deploy",
         "sync",
         "--ref",
@@ -457,16 +460,7 @@ fn named_profile_copy_is_independent_and_preserves_lock_sidecar() {
         "hermes:default",
         "--overwrite-local",
     ]);
-    let after = std::fs::read_to_string(profile.join("SKILL.md")).unwrap();
-    assert!(
-        after.contains("v2"),
-        "overwrite-local 应覆盖档案拷贝：{after}"
-    );
-    assert_eq!(
-        std::fs::read_to_string(profile.join(".usage.json")).unwrap(),
-        "{\"locked\":true}\n",
-        "覆盖内容时应保留 curator lock 旁路文件"
-    );
+    assert_eq!(compat_code, 0);
 
     env.cli_json(&["hermes", "disable", "blank", "alpha"]);
     assert!(!profile.exists(), "禁用只删档案拷贝");

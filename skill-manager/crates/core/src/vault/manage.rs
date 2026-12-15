@@ -393,6 +393,157 @@ pub fn remove_tag(root: &Path, tag: &str) -> Result<usize> {
     Ok(affected)
 }
 
+// ---------------------------------------------------------------------------
+// 库内技能文件直接写入与删除（供内置管理 Agent 与显式 CLI 维护）
+// ---------------------------------------------------------------------------
+
+/// 校验并规范化技能目录内相对路径；拒绝路径穿越及 `.manager/` / `.git/`。
+pub fn validate_skill_rel_path(rel: &str) -> Result<PathBuf> {
+    let trimmed = rel.trim();
+    if trimmed.is_empty() {
+        return Err(CoreError::other("技能内文件路径不能为空"));
+    }
+    let normalized = trimmed.replace('\\', "/");
+    if normalized.starts_with('/') || normalized.starts_with('~') || normalized.ends_with('/') {
+        return Err(CoreError::other(format!(
+            "技能内文件路径不合法：{rel}"
+        )));
+    }
+    if normalized.contains("//") {
+        return Err(CoreError::other(format!(
+            "技能内文件路径不能包含空路径段：{rel}"
+        )));
+    }
+
+    let mut out = PathBuf::new();
+    let mut parts = Vec::new();
+    for segment in normalized.split('/') {
+        if segment.is_empty() || segment == "." || segment == ".." {
+            return Err(CoreError::other(format!(
+                "技能内文件路径不合法：{rel}"
+            )));
+        }
+        parts.push(segment);
+    }
+
+    // 拦截 Windows 盘符等系统前缀（如 C:foo）。
+    if let Some(first_comp) = Path::new(&normalized).components().next() {
+        if matches!(
+            first_comp,
+            std::path::Component::Prefix(_) | std::path::Component::RootDir
+        ) {
+            return Err(CoreError::other(format!(
+                "技能内文件路径不能是绝对路径：{rel}"
+            )));
+        }
+    }
+
+    if let Some(first) = parts.first() {
+        if first.eq_ignore_ascii_case(".manager") || first.eq_ignore_ascii_case(".git") {
+            return Err(CoreError::other(
+                "不能直接修改 .manager/ 或 .git/ 目录；请使用 skill set / translation / overlay 等专用管理命令",
+            ));
+        }
+    }
+
+    for part in parts {
+        out.push(part);
+    }
+    Ok(out)
+}
+
+fn ensure_within_skill_dir(base: &Path, rel: &Path, rel_raw: &str) -> Result<()> {
+    let comps: Vec<_> = rel.components().collect();
+    let mut probe = base.to_path_buf();
+    for (idx, comp) in comps.iter().enumerate() {
+        probe.push(comp);
+        match std::fs::symlink_metadata(&probe) {
+            Ok(meta) => {
+                if meta.file_type().is_symlink() {
+                    let resolved = probe.canonicalize().map_err(|_| {
+                        CoreError::other(format!("文件路径包含无效符号链接：{rel_raw}"))
+                    })?;
+                    if !resolved.starts_with(base) {
+                        return Err(CoreError::other(format!(
+                            "文件路径越出技能目录边界：{rel_raw}"
+                        )));
+                    }
+                } else {
+                    let resolved = probe
+                        .canonicalize()
+                        .map_err(|err| CoreError::io(probe.clone(), err))?;
+                    if !resolved.starts_with(base) {
+                        return Err(CoreError::other(format!(
+                            "文件路径越出技能目录边界：{rel_raw}"
+                        )));
+                    }
+                }
+                if idx + 1 == comps.len() && meta.is_dir() {
+                    return Err(CoreError::other(format!(
+                        "目标路径是目录，不能按文件操作：{rel_raw}"
+                    )));
+                }
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => break,
+            Err(err) => return Err(CoreError::io(probe, err)),
+        }
+    }
+    Ok(())
+}
+
+/// 写入或创建技能目录内的普通文件（新建缺失的父目录）；返回完整路径与写入字节数。
+pub fn write_skill_file(
+    root: &Path,
+    reference: &SkillRef,
+    rel_path: &str,
+    content: &[u8],
+) -> Result<(PathBuf, u64)> {
+    let dir = locate(root, reference)?;
+    let rel = validate_skill_rel_path(rel_path)?;
+    let base = dir
+        .canonicalize()
+        .map_err(|err| CoreError::io(dir.clone(), err))?;
+    ensure_within_skill_dir(&base, &rel, rel_path)?;
+
+    let target = base.join(&rel);
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent).map_err(|err| CoreError::io(parent.to_path_buf(), err))?;
+    }
+    std::fs::write(&target, content).map_err(|err| CoreError::io(target.clone(), err))?;
+    Ok((dir.join(&rel), content.len() as u64))
+}
+
+/// 删除技能目录内的普通文件（幂等；禁止删除入口文件 `SKILL.md`）。
+pub fn remove_skill_file(root: &Path, reference: &SkillRef, rel_path: &str) -> Result<bool> {
+    let dir = locate(root, reference)?;
+    let rel = validate_skill_rel_path(rel_path)?;
+    if rel.components().count() == 1 && rel.to_string_lossy().eq_ignore_ascii_case("SKILL.md") {
+        return Err(CoreError::other(
+            "不能删除技能入口文件 SKILL.md；如需删除整个技能请使用 skill delete",
+        ));
+    }
+
+    let base = dir
+        .canonicalize()
+        .map_err(|err| CoreError::io(dir.clone(), err))?;
+    ensure_within_skill_dir(&base, &rel, rel_path)?;
+
+    let target = base.join(&rel);
+    match std::fs::symlink_metadata(&target) {
+        Ok(meta) => {
+            if meta.is_dir() {
+                return Err(CoreError::other(format!(
+                    "不能按文件删除目录：{rel_path}"
+                )));
+            }
+            std::fs::remove_file(&target).map_err(|err| CoreError::io(target, err))?;
+            Ok(true)
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(err) => Err(CoreError::io(target, err)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -407,5 +558,43 @@ mod tests {
         assert!(ensure_unique_name(root.path(), Domain::Code, "ALPHA", None).is_err());
         assert!(ensure_unique_name(root.path(), Domain::Code, "alpha", Some(&dir)).is_ok());
         assert!(ensure_unique_name(root.path(), Domain::Lobster, "alpha", None).is_ok());
+    }
+
+    #[test]
+    fn write_and_remove_skill_files_enforce_boundaries() {
+        let root = tempfile::TempDir::new().unwrap();
+        let dir = root.path().join("code/alpha");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("SKILL.md"), "# Old\n").unwrap();
+        let reference = SkillRef::new(Domain::Code, "alpha").unwrap();
+
+        // 改写 SKILL.md 与新增嵌套文件
+        let (_, size) = write_skill_file(root.path(), &reference, "SKILL.md", b"# New\n").unwrap();
+        assert_eq!(size, 6);
+        assert_eq!(std::fs::read_to_string(dir.join("SKILL.md")).unwrap(), "# New\n");
+
+        write_skill_file(
+            root.path(),
+            &reference,
+            "references/guide.md",
+            b"guide body\n",
+        )
+        .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.join("references/guide.md")).unwrap(),
+            "guide body\n"
+        );
+
+        // 删除辅助文件 & 幂等
+        assert!(remove_skill_file(root.path(), &reference, "references/guide.md").unwrap());
+        assert!(!dir.join("references/guide.md").exists());
+        assert!(!remove_skill_file(root.path(), &reference, "references/guide.md").unwrap());
+
+        // 拦截越界、.manager/.git 与删除 SKILL.md
+        assert!(write_skill_file(root.path(), &reference, "../escape.md", b"x").is_err());
+        assert!(write_skill_file(root.path(), &reference, ".manager/meta.yaml", b"x").is_err());
+        assert!(write_skill_file(root.path(), &reference, ".git/config", b"x").is_err());
+        assert!(remove_skill_file(root.path(), &reference, "SKILL.md").is_err());
+        assert!(remove_skill_file(root.path(), &reference, "skill.md").is_err());
     }
 }

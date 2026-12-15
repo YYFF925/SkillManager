@@ -146,7 +146,7 @@ pub async fn deploy_sync(
     .await
 }
 
-/// 本机部署记录；`paused` 只列出被外部修改而暂停的项。
+/// 本机部署记录；`paused` 保留兼容（已无暂停状态，传入 true 时返回空列表）。
 #[tauri::command]
 pub fn deploy_status(
     state: tauri::State<'_, AppState>,
@@ -167,7 +167,7 @@ pub fn deploy_status(
         .map_err(|err| err.to_string())
 }
 
-/// 删除库内技能并清理其受管部署（本地外改副本暂停并保留定位记录）。
+/// 删除库内技能并清理其受管部署。
 #[tauri::command]
 pub fn skill_delete(
     state: tauri::State<'_, AppState>,

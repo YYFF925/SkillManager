@@ -2,7 +2,7 @@
 //!
 //! 语义与其他部署完全一致：**叠加**部署（不清理目标已有其他技能）、**按成员**撤销
 //! （成员即使同时属于其他预设也照撤，不追踪来源预设或引用计数）、逐项复用 US3 的
-//! 域边界/支持声明过滤与暂停规则。成员编辑不在此触发任何部署。
+//! 域边界/支持声明过滤。成员编辑不在此触发任何部署。
 
 use crate::deploy::apply::{DeployReport, DeploymentService};
 use crate::domain::{Domain, SkillRef, Target, names_equal};
@@ -38,7 +38,7 @@ impl DeploymentService<'_> {
 
     /// `deploy undo-preset <domain> <preset-id> --from <target>`：按当前成员逐个撤销。
     ///
-    /// 与普通撤销同一规则：保留库内技能；外改副本暂停并如实报告（此处不提供丢弃参数）。
+    /// 与普通撤销同一规则：保留库内技能并移除本机受管副本。
     pub fn undo_preset(
         &self,
         domain: Domain,

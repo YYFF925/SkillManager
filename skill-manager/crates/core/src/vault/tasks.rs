@@ -35,7 +35,9 @@ pub fn skill_task(
     }
 
     let mut out = String::new();
-    out.push_str("请通过本项目配套维护 Skill 的规范与 CLI（命令行接口）维护以下技能。\n");
+    out.push_str(
+        "请通过本项目配套维护 Skill（`skill-manager-maintenance`）的只读排查规范，定位问题并向 `SkillManagerVault` GitHub 仓库提交完整 Issue（外部 Agent 不直接改库或受管副本）。\n",
+    );
     out.push_str(&maintenance_skill_line(Some(index)));
     out.push('\n');
     out.push_str(&format!("SkillManagerVault 本机目录：{}\n", root.display()));
@@ -105,13 +107,7 @@ pub fn skill_task(
                 record.domain == entry.domain
                     && crate::domain::names_equal(&record.name, &entry.name)
             })
-            .map(|record| {
-                if record.status == crate::state::DeploymentStatus::PausedLocalChange {
-                    format!("{}（暂停：副本本地变更）", record.target)
-                } else {
-                    record.target.clone()
-                }
-            })
+            .map(|record| record.target.clone())
             .collect();
         targets.sort();
         out.push_str(&format!(
@@ -124,7 +120,7 @@ pub fn skill_task(
         ));
     }
 
-    out.push_str("\n说明：此处只生成任务文本，不代表已调用 Agent 或已完成维护；请到库内读取技能内容与配套维护 Skill 的规范全文后执行，修改后按“同步已有部署 + 询问是否上传”的既有约定处理。\n");
+    out.push_str("\n说明：此处只生成任务文本，不代表已调用 Agent 或已完成维护；请先阅读配套维护 Skill（skill-manager-maintenance）的只读排查规范，定位问题后向 SkillManagerVault 的 GitHub 仓库提交完整 Issue，外部 Agent 不直接修改本机技能库、受管副本或执行上传。\n");
     Ok(out)
 }
 
@@ -167,6 +163,8 @@ mod tests {
         assert!(text.contains("本机已部署：无"), "{text}");
         // 配套维护 Skill 未入库时如实提示，不编造路径。
         assert!(text.contains("配套维护 Skill：未入库"), "{text}");
+        assert!(text.contains("skill-manager-maintenance"), "{text}");
+        assert!(text.contains("Issue"), "{text}");
     }
 
     #[test]

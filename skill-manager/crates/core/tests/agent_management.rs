@@ -227,7 +227,7 @@ fn managed_delete_uses_undo_and_keeps_library_skill() {
 }
 
 #[test]
-fn managed_delete_pauses_when_copy_changed_externally() {
+fn managed_delete_cleans_even_when_copy_changed_externally() {
     let env = Env::new();
     env.write("code/alpha/SKILL.md", "正文\n");
     let resolver = env.resolver();
@@ -238,11 +238,10 @@ fn managed_delete_pauses_when_copy_changed_externally() {
     let service = LocalSkillService::new(&resolver, &env.state, Some(env.vault.clone()));
     let outcome = service.delete(&agent("codex"), &["alpha".to_string()]).unwrap();
 
-    assert!(outcome.removed.is_empty());
-    assert_eq!(outcome.errors.len(), 1);
-    assert!(outcome.errors[0].message.contains("暂停"), "{:?}", outcome.errors);
-    assert!(copy.join("SKILL.md").exists(), "外改副本必须保留");
-    assert_eq!(env.state.deployments().unwrap().len(), 1);
+    assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+    assert_eq!(outcome.removed.len(), 1);
+    assert!(!copy.exists(), "本库为唯一真值，受管副本应直接清理");
+    assert!(env.state.deployments().unwrap().is_empty());
     assert!(env.vault.join("code/alpha/SKILL.md").exists());
 }
 

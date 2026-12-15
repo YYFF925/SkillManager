@@ -52,8 +52,8 @@ export interface LocalSkillView {
   path: string;
   /** 受管：该 Agent 目标下存在指向此路径的本机部署记录。 */
   managed: boolean;
-  /** `managed` / `local` / `paused_local_change`。 */
-  status: "managed" | "local" | "paused_local_change";
+  /** `managed` / `local`。 */
+  status: "managed" | "local";
   target: string;
   /** 受管项对应的库内技能引用 `domain/name`。 */
   library_skill?: string;
@@ -508,7 +508,7 @@ export async function agentLocalSkills(target: DeployTarget): Promise<LocalSkill
   return invoke<LocalSkillsView>("agent_local_skills", { target });
 }
 
-/** 删除该目标本机技能副本；未受管删文件不改库，受管走撤销与暂停规则。 */
+/** 删除该目标本机技能副本；未受管直接删文件不改库，受管按撤销规则直接清理。 */
 export async function agentDeleteLocal(
   target: DeployTarget,
   names: string[],
@@ -553,7 +553,7 @@ export async function onVaultChanged(
 export type DeployTarget = string;
 
 /** 部署记录状态。 */
-export type DeploymentStatus = "ok" | "paused_local_change";
+export type DeploymentStatus = "ok";
 
 /** 逐项部署结果；`message` 为警告（如支持收窄）时仍表示该项已执行。 */
 export interface DeployItemView {
@@ -616,7 +616,7 @@ export async function deployTo(
   });
 }
 
-/** 撤销部署（保留库内技能）；`discardLocalChanges` 确认丢弃被外部修改的副本。 */
+/** 撤销部署（保留库内技能），直接清理本机受管副本。 */
 export async function deployUndo(
   target: DeployTarget,
   references: string[],
@@ -644,7 +644,7 @@ export async function deploySync(
   });
 }
 
-/** 本机部署记录；`paused` 只列出被外部修改而暂停的项。 */
+/** 本机部署记录。 */
 export async function deployStatus(
   target?: DeployTarget,
   paused = false,
@@ -652,7 +652,7 @@ export async function deployStatus(
   return invoke<DeploymentStatusView[]>("deploy_status", { target, paused });
 }
 
-/** 删除库内技能并清理其受管部署（外改副本暂停并保留定位记录）。 */
+/** 删除库内技能并清理其受管部署。 */
 export async function deleteSkills(references: string[]): Promise<SkillDeleteView> {
   return invoke<SkillDeleteView>("skill_delete", { references });
 }

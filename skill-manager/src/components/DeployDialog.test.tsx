@@ -75,12 +75,12 @@ describe("部署选择与保存", () => {
   });
   it("部分失败留在弹窗显示原因，重试不重复已成功项", async () => {
     const done = vi.fn();
-    vi.mocked(deployTo).mockResolvedValueOnce({ items: [], errors: [{ skill: "code/alpha", target: "agent:claude", message: "部署暂停" }] });
+    vi.mocked(deployTo).mockResolvedValueOnce({ items: [], errors: [{ skill: "code/alpha", target: "agent:claude", message: "部署失败" }] });
     await renderDialog({ onDone: done });
     fireEvent.click(screen.getByRole("button", { name: "codex" }));
     fireEvent.click(screen.getByRole("button", { name: "claude" }));
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
-    await screen.findByText(/部署暂停/);
+    await screen.findByText(/部署失败/);
     expect(done).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
     await waitFor(() => expect(done).toHaveBeenCalled());

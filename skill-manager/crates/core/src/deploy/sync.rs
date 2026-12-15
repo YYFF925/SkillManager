@@ -1,7 +1,6 @@
 //! 同步已有部署（T027）：只处理本机已有记录，不新增目标。
 //!
-//! 目标副本被外部修改时逐项暂停（`paused_local_change`）其余继续；经用户裁决后以
-//! `--overwrite-local` 显式按库覆盖并恢复 `ok`（FR-019/FR-020）。
+//! 以 SkillManagerVault 为唯一真值，直接按库内合成产物覆盖本机受管副本并刷新状态。
 
 use std::path::PathBuf;
 
@@ -17,8 +16,7 @@ use crate::state::deployments::DeploymentStatus;
 use crate::vault::index::SkillIndex;
 
 use super::apply::{
-    DeployItemView, DeployReport, DeploymentService, PairOutcome, paused_record, record_ok,
-    record_selected,
+    DeployItemView, DeployReport, DeploymentService, PairOutcome, record_ok, record_selected,
 };
 
 impl DeploymentService<'_> {
@@ -27,7 +25,7 @@ impl DeploymentService<'_> {
         &self,
         reference: Option<&SkillRef>,
         target: Option<&Target>,
-        overwrite_local: bool,
+        _overwrite_local: bool,
     ) -> Result<DeployReport> {
         let index = self.index()?;
         let mut report = DeployReport::default();
@@ -51,7 +49,7 @@ impl DeploymentService<'_> {
                 }
             }
             matched += 1;
-            match self.sync_record(&index, &record, overwrite_local) {
+            match self.sync_record(&index, &record) {
                 Ok(PairOutcome::Done(item)) => report.push_item(item),
                 Ok(PairOutcome::Failed(error)) => report.push_failure(error),
                 Err(err) => report.push_failure(
@@ -80,7 +78,6 @@ impl DeploymentService<'_> {
         &self,
         index: &SkillIndex,
         record: &DeploymentRecord,
-        overwrite_local: bool,
     ) -> Result<PairOutcome> {
         let reference = record.reference();
         let Some(entry) = index.get(&reference) else {
@@ -116,21 +113,6 @@ impl DeploymentService<'_> {
             }
         };
 
-        let locally_changed = match (&actual, &record.deployed_hash) {
-            (Some(actual), Some(deployed)) => actual != deployed,
-            (Some(_), None) => true,
-            (None, _) => false,
-        };
-        if locally_changed && !overwrite_local {
-            self.state.upsert_deployment(&paused_record(record))?;
-            return Ok(PairOutcome::Failed(
-                ItemError::new("受管副本已被外部修改，已暂停覆盖；确认按库覆盖请用 deploy sync --ref <技能> --target <目标> --overwrite-local")
-                    .skill(reference.to_string())
-                    .target(record.target.clone())
-                    .path(copy_path.display().to_string()),
-            ));
-        }
-
         let already_current = actual.as_deref() == Some(composed.artifact_hash.as_str());
         let action = if already_current {
             "unchanged"
@@ -164,7 +146,7 @@ impl DeploymentService<'_> {
                 &entry.name,
                 &copy_path,
                 previous_hash.as_deref(),
-                overwrite_local,
+                true,
             )?;
             if !notes.is_empty() {
                 let extra = notes.join("\n");

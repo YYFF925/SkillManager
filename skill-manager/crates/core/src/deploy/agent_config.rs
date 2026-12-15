@@ -247,7 +247,39 @@ pub(crate) fn is_within(root: &Path, candidate: &Path) -> bool {
 }
 
 fn canonical_or_lexical(path: &Path) -> PathBuf {
-    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+    if let Ok(canon) = path.canonicalize() {
+        return canon;
+    }
+    let mut normalized = PathBuf::new();
+    for comp in path.components() {
+        match comp {
+            std::path::Component::Prefix(prefix) => normalized.push(prefix.as_os_str()),
+            std::path::Component::RootDir => normalized.push(comp.as_os_str()),
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                if matches!(
+                    normalized.components().next_back(),
+                    Some(std::path::Component::Normal(_))
+                ) {
+                    normalized.pop();
+                } else if !normalized.has_root() {
+                    normalized.push(comp.as_os_str());
+                }
+            }
+            std::path::Component::Normal(part) => normalized.push(part),
+        }
+    }
+    if let Ok(canon) = normalized.canonicalize() {
+        return canon;
+    }
+    for ancestor in normalized.ancestors().skip(1) {
+        if let Ok(canon_ancestor) = ancestor.canonicalize() {
+            if let Ok(rest) = normalized.strip_prefix(ancestor) {
+                return canon_ancestor.join(rest);
+            }
+        }
+    }
+    normalized
 }
 
 #[cfg(test)]

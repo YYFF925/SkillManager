@@ -86,7 +86,7 @@ fn archive_uninstalls_copies_and_restore_does_not_redeploy() {
 }
 
 #[test]
-fn archive_aborts_when_copy_has_local_changes() {
+fn archive_cleans_copy_directly_even_with_local_changes() {
     let env = TestEnv::new();
     seed(&env);
     env.cli_json(&["deploy", "to", "codex", "code/alpha"]);
@@ -94,20 +94,11 @@ fn archive_aborts_when_copy_has_local_changes() {
     std::fs::write(copy.join("SKILL.md"), "用户手改的内容\n").unwrap();
 
     let (code, result) = env.cli_json_raw(&["skill", "archive", "add", "code/alpha"]);
-    assert_eq!(code, 1, "{result}");
-    assert_eq!(result["result"], "failed");
-    assert!(
-        env.path("code/工具/alpha/SKILL.md").exists(),
-        "卸载失败不得归档"
-    );
-    assert!(copy.join("SKILL.md").exists(), "外改副本必须保留");
-    assert!(!env.path("archive/code/工具/alpha").exists());
-    let listed = env.cli_json(&["skill", "list", "--domain", "code"]);
-    let names: Vec<_> = listed["skills"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|entry| entry["name"].as_str().unwrap().to_string())
-        .collect();
-    assert!(names.contains(&"alpha".to_string()), "{names:?}");
+    assert_eq!(code, 0, "{result}");
+    assert_eq!(result["result"], "success");
+    assert!(!copy.exists(), "归档应直接清理受管副本（含本地变更）");
+    assert!(env.path("archive/code/工具/alpha/SKILL.md").exists());
+    assert!(!env.path("code/工具/alpha").exists());
+    let status = env.cli_json(&["deploy", "status"]);
+    assert!(status["deployments"].as_array().unwrap().is_empty());
 }

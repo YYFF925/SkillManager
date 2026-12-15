@@ -168,27 +168,18 @@ skills:                             # 配套 Skill 关联（技能名引用）
 | domain, name | 技能引用（联合键一部分） |
 | target | 目标标识：`agent:<key>` / `shared` / `hermes:default` |
 | target_path | 实际部署副本的**绝对路径**（技能副本目录本身，不是其父技能目录），目标目录设置后来改变仍能定位原副本 |
-| status | `ok` / `paused_local_change`（副本被外部修改，暂停覆盖） |
+| status | 固定为 `ok`（历史库迁移或读取遗留值 `paused_local_change` 时自动映射为 `ok`） |
 | source_hash | 部署时库内容指纹（合成输入指纹，算法见下） |
-| deployed_hash | 最近成功部署的合成产物指纹，识别目标副本外部变更 |
+| deployed_hash | 最近成功部署的合成产物指纹 |
 | synced_at | 最近同步时间 |
 
-- **语义（M2 T021 落定，算法详见 research.md §四 D13）**：
+- **语义（已演进为本库唯一真值）**：
   - `source_hash` = 合成**输入**指纹：基础树（排除 `.manager`/`.git`/`.DS_Store`）+
     本目标生效的覆盖层条目 + 库内 `comment`，按“排序相对路径 + 文件字节”做 SHA-256。
-  - `deployed_hash` = **合成产物**指纹（已含注释注入与覆盖层），同一哈希算法。
-  - 外部变更判定：副本 `target_path` 实际内容指纹与 `deployed_hash` 不等即为外部修改；
-    副本缺失不算外部修改，按记录重建。不使用 mtime 判向。
+  - `deployed_hash` = **合成产物**指纹（已含注释注入与覆盖层），同一哈希算法；仅用于判断目标目录当前内容是否已与期望产物一致，从而跳过重复磁盘写入。
   - `deploy to` 写入**当前解析出的目标路径**并更新 `target_path`；`deploy sync` 写入记录的
     `target_path`（目标目录设置改变后仍定位原副本）。
-- 生命周期：部署 → `ok`；同步发现副本外部变更 → `paused_local_change`（其余技能继续）；
-  用户经 Agent 整理后以 `deploy sync --ref <ref> --target <target> --overwrite-local`
-  显式确认该项按库覆盖，再同步恢复 `ok`；副本删除成功才移除记录（FR-020/022）。
-- 库内条目删除而副本暂停时，保留该行及 `target_path`，报告“库已删除、副本清理暂停”；
-  Agent 经用户裁决后用 `deploy undo <target> <ref> --discard-local-changes` 继续清理后删记录
-  （该撤销按记录定位，不依赖库内技能仍存在）。不新增待删任务队列，也不自动丢弃本地副本。
-  新增 `deployed_hash`/`target_path` 分别防止覆盖外改副本和删除库后失去其定位，这是两项
-  直接影响用户内容的后果。
+- 生命周期：部署 → `ok`；无论受管副本是否被外部进程改动，`deploy to`、`deploy sync`、`deploy undo`、`skill delete`、`skill archive add`、`skill unshare` 与 Hermes 具名档案同步始终以 `SkillManagerVault` 为唯一真值，直接按库覆盖或清理副本并同步更新/移除记录，不再进入暂停态（FR-020/022）。
 - 受管身份以本机部署记录及实际路径为依据；不额外向技能产物写受管标记文件。数据库丢失时按
   未受管目标处理，可由用户明确部署重新接管，不建设自动恢复机制。
 - 未受管同名目标：直接覆盖并插入记录（接管，FR-018）。

@@ -694,12 +694,17 @@ fn share_unshare_and_dual_library_listing_via_cli() {
     let env = TestEnv::new();
     seed(&env);
 
-    // 升级 code/alpha 为 shared/alpha。
-    let shared = env.cli_json(&["skill", "share", "code/alpha"]);
-    assert_eq!(shared["domain"], "shared");
-    assert_eq!(shared["name"], "alpha");
-    assert!(env.vault.join("shared/工具/alpha/SKILL.md").is_file());
-    assert!(!env.vault.join("code/工具/alpha").exists());
+    // lobster/alpha 已存在，因此 code/alpha 不能直接升级为共享。
+    let (code, err_body) = env.cli_json_raw(&["skill", "share", "code/alpha"]);
+    assert_ne!(code, 0, "预期同名冲突被拒绝：{err_body}");
+    assert_eq!(err_body["errors"][0]["skill"], "lobster/alpha");
+
+    // 升级 code/beta 为 shared/beta。
+    let shared = env.cli_json(&["skill", "share", "code/beta"]);
+    assert_eq!(shared["skill"]["domain"], "shared");
+    assert_eq!(shared["skill"]["name"], "beta");
+    assert!(env.vault.join("shared/工具/beta/SKILL.md").is_file());
+    assert!(!env.vault.join("code/工具/beta").exists());
 
     // 在编码库与龙虾库列表中均出现。
     let code_list = env.cli_json(&["skill", "list", "--domain", "code"]);
@@ -707,18 +712,95 @@ fn share_unshare_and_dual_library_listing_via_cli() {
         .as_array()
         .unwrap()
         .iter()
-        .any(|s| s["domain"] == "shared" && s["name"] == "alpha"));
+        .any(|s| s["domain"] == "shared" && s["name"] == "beta"));
     let lobster_list = env.cli_json(&["skill", "list", "--domain", "lobster"]);
     assert!(lobster_list["skills"]
         .as_array()
         .unwrap()
         .iter()
-        .any(|s| s["domain"] == "shared" && s["name"] == "alpha"));
+        .any(|s| s["domain"] == "shared" && s["name"] == "beta"));
 
     // 取消共享到 lobster -> 仅出现在龙虾库。
-    let unshared = env.cli_json(&["skill", "unshare", "shared/alpha", "--to", "lobster"]);
+    let unshared = env.cli_json(&["skill", "unshare", "shared/beta", "--to", "lobster"]);
     assert_eq!(unshared["skill"]["domain"], "lobster");
-    assert_eq!(unshared["skill"]["name"], "alpha");
-    assert!(env.vault.join("lobster/工具/alpha/SKILL.md").is_file());
-    assert!(!env.vault.join("shared/工具/alpha").exists());
+    assert_eq!(unshared["skill"]["name"], "beta");
+    assert!(env.vault.join("lobster/工具/beta/SKILL.md").is_file());
+    assert!(!env.vault.join("shared/工具/beta").exists());
+}
+
+#[test]
+fn skill_file_read_write_and_remove_via_cli() {
+    let env = TestEnv::new();
+    seed(&env);
+
+    let tmp = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(tmp.path(), "# Reference\nbody\n").unwrap();
+
+    let written = env.cli_json(&[
+        "skill",
+        "file",
+        "write",
+        "code/alpha",
+        "--path",
+        "references/note.md",
+        "--file",
+        tmp.path().to_str().unwrap(),
+    ]);
+    assert_eq!(written["written"], true);
+    assert_eq!(written["path"], "references/note.md");
+
+    let read = env.cli_json(&[
+        "skill",
+        "file",
+        "read",
+        "code/alpha",
+        "--path",
+        "references/note.md",
+    ]);
+    assert_eq!(read["text"], "# Reference\nbody\n");
+
+    let removed = env.cli_json(&[
+        "skill",
+        "file",
+        "remove",
+        "code/alpha",
+        "--path",
+        "references/note.md",
+    ]);
+    assert_eq!(removed["removed"], true);
+    assert!(!env.vault.join("code/工具/alpha/references/note.md").exists());
+
+    // 幂等删除不存在的文件返回 removed=false
+    let removed_again = env.cli_json(&[
+        "skill",
+        "file",
+        "remove",
+        "code/alpha",
+        "--path",
+        "references/note.md",
+    ]);
+    assert_eq!(removed_again["removed"], false);
+
+    // 禁止改 .manager/ 与删除 SKILL.md
+    let (code_mgr, _) = env.cli_json_raw(&[
+        "skill",
+        "file",
+        "write",
+        "code/alpha",
+        "--path",
+        ".manager/meta.yaml",
+        "--file",
+        tmp.path().to_str().unwrap(),
+    ]);
+    assert_ne!(code_mgr, 0);
+
+    let (code_entry, _) = env.cli_json_raw(&[
+        "skill",
+        "file",
+        "remove",
+        "code/alpha",
+        "--path",
+        "SKILL.md",
+    ]);
+    assert_ne!(code_entry, 0);
 }

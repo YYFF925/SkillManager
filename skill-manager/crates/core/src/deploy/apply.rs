@@ -1,6 +1,6 @@
 //! 部署执行：多技能至多目标的独立副本部署、接管与状态查询（T026）。
 //!
-//! 业务规则：未受管同名直接覆盖并登记（FR-018）；受管副本被外部修改时暂停该项（FR-020）；
+//! 业务规则：未受管同名与受管副本均以 SkillManagerVault 为唯一真值按库覆盖并登记；
 //! 准入（域边界与支持声明）逐项应用；批量为逐项独立副本，不做整批回滚。
 
 use std::path::{Path, PathBuf};
@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::deploy::compose::{
-    ComposedArtifact, compose_skill, hash_dir, hash_dir_excluding_sidecars, write_artifact,
+    ComposedArtifact, compose_skill, hash_dir_excluding_sidecars, write_artifact,
 };
 use crate::deploy::policy::{self, Admission, is_hermes_pool_target};
 use crate::deploy::targets::{TargetResolution, TargetResolver};
@@ -181,6 +181,9 @@ impl<'a> DeploymentService<'a> {
         target: Option<&Target>,
         paused_only: bool,
     ) -> Result<Vec<DeploymentStatusView>> {
+        if paused_only {
+            return Ok(Vec::new());
+        }
         let index = self.index()?;
         let mut out = Vec::new();
         for record in self.state.deployments()? {
@@ -188,9 +191,6 @@ impl<'a> DeploymentService<'a> {
                 if record.target != target.as_str() {
                     continue;
                 }
-            }
-            if paused_only && record.status != DeploymentStatus::PausedLocalChange {
-                continue;
             }
             let entry = index.get(&record.reference());
             let warning = match (entry, record.target.parse::<Target>().ok()) {
@@ -260,7 +260,7 @@ impl<'a> DeploymentService<'a> {
             return Ok(PairOutcome::Failed(
                 ItemError::new(err.to_string())
                     .skill(reference.to_string())
-                    .target(target.as_str()),
+                        .target(target.as_str()),
             ));
         }
 
@@ -287,20 +287,6 @@ impl<'a> DeploymentService<'a> {
             self.os(),
             entry.comment.as_deref(),
         )?;
-
-        // 受管副本被外部修改：暂停该项，不覆盖（FR-020）。
-        if let Some(record) = &existing {
-            if self.is_locally_changed(record, &copy_path)? {
-                let paused = paused_record(record);
-                self.state.upsert_deployment(&paused)?;
-                return Ok(PairOutcome::Failed(
-                    ItemError::new("受管副本已被外部修改，部署暂停；确认按库覆盖请用 deploy sync --ref <技能> --target <目标> --overwrite-local")
-                        .skill(reference.to_string())
-                        .target(target.as_str())
-                        .path(copy_path.display().to_string()),
-                ));
-            }
-        }
 
         let mut message = match &admission {
             Admission::Allowed => None,
@@ -337,7 +323,7 @@ impl<'a> DeploymentService<'a> {
                 &entry.name,
                 &copy_path,
                 previous_hash.as_deref(),
-                false,
+                true,
             )?;
             if !notes.is_empty() {
                 let extra = notes.join("\n");
@@ -383,21 +369,6 @@ impl<'a> DeploymentService<'a> {
             name,
         )
     }
-
-    /// 目标副本是否被外部修改（与最近成功部署的产物基线不一致）。
-    pub(crate) fn is_locally_changed(
-        &self,
-        record: &DeploymentRecord,
-        copy_path: &Path,
-    ) -> Result<bool> {
-        let actual = hash_dir(copy_path)?;
-        match (actual, &record.deployed_hash) {
-            (Some(actual), Some(deployed)) => Ok(&actual != deployed),
-            (Some(_), None) => Ok(true),
-            // 副本缺失不算外部修改：按记录重建。
-            (None, _) => Ok(false),
-        }
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -436,13 +407,6 @@ pub(crate) fn record_ok(
         deployed_hash: Some(composed.artifact_hash.clone()),
         synced_at: Some(synced_at),
     }
-}
-
-pub(crate) fn paused_record(record: &DeploymentRecord) -> DeploymentRecord {
-    let mut paused = record.clone();
-    paused.status = DeploymentStatus::PausedLocalChange;
-    paused.synced_at = Some(now_iso());
-    paused
 }
 
 pub(crate) fn now_iso() -> String {

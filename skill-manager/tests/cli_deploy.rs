@@ -210,7 +210,7 @@ fn sync_updates_existing_deployments_without_adding_targets() {
 }
 
 #[test]
-fn local_change_pauses_that_item_and_the_rest_continue() {
+fn local_change_is_overwritten_by_vault_on_deploy_sync() {
     let env = TestEnv::new();
     seed(&env);
     let (code, _) = env.cli_json_raw(&["deploy", "to", "codex", "code/alpha", "code/beta"]);
@@ -220,33 +220,29 @@ fn local_change_pauses_that_item_and_the_rest_continue() {
     let alpha_copy = deployed(&env, ".codex/skills", "alpha");
     std::fs::write(alpha_copy.join("SKILL.md"), "用户手改的内容\n").unwrap();
 
+    // 默认同步直接以 SkillManagerVault 为唯一真值覆盖恢复。
     let (code, result) = env.cli_json_raw(&["deploy", "sync"]);
-    assert_eq!(code, 2, "存在暂停项时应为部分完成：{result}");
-    let messages = failures(&result);
+    assert_eq!(code, 0, "外改副本应按库直接覆盖：{result}");
+    assert!(failures(&result).is_empty(), "{result}");
     assert!(
-        messages
-            .iter()
-            .any(|m| m.contains("外部修改") && m.contains("alpha")),
-        "{messages:?}"
+        std::fs::read_to_string(alpha_copy.join("SKILL.md"))
+            .unwrap()
+            .contains("检查依赖｜解析依赖")
     );
-    // 手改副本未被覆盖。
-    assert_eq!(
-        std::fs::read_to_string(alpha_copy.join("SKILL.md")).unwrap(),
-        "用户手改的内容\n"
+    assert!(
+        item_skills(&result["data"]["items"]).contains(&"code/alpha/agent:codex".to_string()),
+        "{:?}",
+        result["data"]["items"]
     );
-    // beta 继续同步（这里无变化，仍是被处理项）。
     assert!(
         item_skills(&result["data"]["items"]).contains(&"code/beta/agent:codex".to_string()),
         "{:?}",
         result["data"]["items"]
     );
 
+    // 隐藏的兼容参数仍可正常解析运行。
     let paused = env.cli_json(&["deploy", "status", "--paused"]);
-    let records = paused["deployments"].as_array().unwrap();
-    assert_eq!(records.len(), 1);
-    assert_eq!(records[0]["status"], "paused_local_change");
-
-    // 用户裁决后显式按库覆盖。
+    assert!(paused["deployments"].as_array().unwrap().is_empty());
     let (code, result) = env.cli_json_raw(&[
         "deploy",
         "sync",
@@ -257,13 +253,6 @@ fn local_change_pauses_that_item_and_the_rest_continue() {
         "--overwrite-local",
     ]);
     assert_eq!(code, 0, "{result}");
-    assert!(
-        std::fs::read_to_string(alpha_copy.join("SKILL.md"))
-            .unwrap()
-            .contains("检查依赖｜解析依赖")
-    );
-    let after = env.cli_json(&["deploy", "status", "--paused"]);
-    assert!(after["deployments"].as_array().unwrap().is_empty());
 }
 
 #[test]
@@ -308,7 +297,7 @@ fn skill_delete_cleans_copies_and_library_entry() {
 }
 
 #[test]
-fn skill_delete_keeps_externally_changed_copy_and_reports_pause() {
+fn skill_delete_cleans_externally_changed_copy_directly() {
     let env = TestEnv::new();
     seed(&env);
     let (code, _) = env.cli_json_raw(&["deploy", "to", "codex", "code/alpha"]);
@@ -317,42 +306,15 @@ fn skill_delete_keeps_externally_changed_copy_and_reports_pause() {
     std::fs::write(copy.join("SKILL.md"), "用户手改的内容\n").unwrap();
 
     let (code, result) = env.cli_json_raw(&["skill", "delete", "code/alpha"]);
-    assert_eq!(code, 2, "清理暂停应如实报告为部分完成：{result}");
+    assert_eq!(code, 0, "外改副本应按库真值直接清理：{result}");
     let paused = result["data"]["paused"]
         .as_array()
-        .expect("skill delete JSON 应带 paused");
-    assert_eq!(paused.len(), 1, "{result}");
-    assert!(
-        paused[0]["message"]
-            .as_str()
-            .is_some_and(|m| m.contains("库已删除") && m.contains("暂停")),
-        "{result}"
-    );
-    let messages = failures(&result);
-    assert!(
-        messages
-            .iter()
-            .any(|m| m.contains("库已删除") && m.contains("暂停")),
-        "{messages:?}"
-    );
-    assert!(!env.path("code/工具/alpha").exists(), "库内条目仍应删除");
-    assert!(copy.join("SKILL.md").exists(), "外改副本必须保留");
+        .expect("skill delete JSON 兼容保留空 paused 字段");
+    assert!(paused.is_empty(), "{result}");
+    assert!(failures(&result).is_empty(), "{result}");
+    assert!(!env.path("code/工具/alpha").exists(), "库内条目应删除");
+    assert!(!copy.exists(), "外改受管副本应直接清理");
 
-    let status = env.cli_json(&["deploy", "status", "--paused"]);
-    let records = status["deployments"].as_array().unwrap();
-    assert_eq!(records.len(), 1);
-    assert_eq!(records[0]["library_exists"], false);
-
-    // 用户裁决后显式丢弃待清理副本。
-    let (code, result) = env.cli_json_raw(&[
-        "deploy",
-        "undo",
-        "codex",
-        "code/alpha",
-        "--discard-local-changes",
-    ]);
-    assert_eq!(code, 0, "{result}");
-    assert!(!copy.exists());
     let status = env.cli_json(&["deploy", "status"]);
     assert!(status["deployments"].as_array().unwrap().is_empty());
 }

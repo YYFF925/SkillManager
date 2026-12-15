@@ -297,7 +297,7 @@ fn dual_domain_deploy_sync_archive_restore_and_delete() {
 }
 
 #[test]
-fn unshare_cleans_dropped_domain_and_aborts_atomically_on_local_edit() {
+fn unshare_cleans_dropped_domain_even_with_local_edit() {
     let env = Env::new();
     env.skill("shared", Some("工具"), "split-me", "---\nname: split-me\n---\n# split\n");
     let shared_ref = SkillRef { domain: Domain::Shared, name: "split-me".into() };
@@ -307,17 +307,10 @@ fn unshare_cleans_dropped_domain_and_aborts_atomically_on_local_edit() {
     env.service().deploy_to(&[shared_ref.clone()], &[codex.clone(), openclaw.clone()]).unwrap();
     env.state.set_hermes_enable("drawing", Domain::Shared, "split-me").unwrap();
 
-    // 在龙虾副本制造本地变更 -> 取消共享到 code 必须整笔中止、不移动目录也不删除代码副本。
+    // 即使龙虾副本有外部修改，取消共享到 code 也会直接清理被放弃域的受管副本与 Hermes 启用记录。
     let claw_copy = env.deploy_target("split-me", &openclaw);
     std::fs::write(claw_copy.join("SKILL.md"), "# local dirty edit\n").unwrap();
-    assert!(env.service().unshare_skill(&shared_ref, Domain::Code).is_err());
-    assert!(env.vault.join("shared/工具/split-me").is_dir());
-    assert!(!env.vault.join("code/工具/split-me").exists());
-    assert!(env.state.deployment(Domain::Shared, "split-me", "agent:openclaw").unwrap().is_some());
-    assert!(env.state.hermes_enabled("drawing", Domain::Shared, "split-me").unwrap());
 
-    // 撤销脏副本（或同步覆盖）后再取消共享到 code -> 成功迁移且清理 openclaw 与 hermes 启用记录。
-    env.service().sync(Some(&shared_ref), Some(&openclaw), true).unwrap();
     let outcome = env.service().unshare_skill(&shared_ref, Domain::Code).unwrap();
     assert_eq!(outcome.skill, "code/split-me");
     assert_eq!(outcome.cleanup.len(), 1);

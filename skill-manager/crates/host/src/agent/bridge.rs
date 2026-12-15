@@ -581,7 +581,8 @@ fn which(bin: &str) -> Option<PathBuf> {
     if !output.status.success() {
         return None;
     }
-    let path = String::from_utf8_lossy(&output.stdout)
+    let decoded = skill_manager_core::process::decode_output(&output.stdout);
+    let path = decoded
         .lines()
         .next()
         .unwrap_or("")

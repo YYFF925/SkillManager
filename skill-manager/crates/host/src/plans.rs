@@ -1,4 +1,4 @@
-//! 图形界面的破坏性确认计划：删除技能、覆盖部署。绑定签发时的 session_id。CLI 与 Agent 不走此闸。
+//! 图形界面的破坏性确认计划：删除技能。绑定签发时的 session_id。CLI 与 Agent 不走此闸。
 
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
@@ -15,6 +15,7 @@ const PLAN_TTL: Duration = Duration::from_secs(15 * 60);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DestructiveAction {
     SkillDelete,
+    #[allow(dead_code)]
     DeployOverwrite,
 }
 
@@ -32,6 +33,7 @@ struct Plan {
     plan_id: String,
     session_id: String,
     action: DestructiveAction,
+    #[allow(dead_code)]
     payload: Value,
     expires_at: u64,
     confirmed: bool,

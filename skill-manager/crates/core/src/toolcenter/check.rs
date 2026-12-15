@@ -168,19 +168,222 @@ pub fn now_rfc3339() -> String {
     chrono::Utc::now().to_rfc3339()
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
+fn next_shell_token(rest: &str) -> Option<(&str, &str)> {
+    let trimmed = rest.trim_start();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let first_char = trimmed.chars().next()?;
+    if first_char == '"' || first_char == '\'' {
+        let after_quote = &trimmed[first_char.len_utf8()..];
+        if let Some(end) = after_quote.find(first_char) {
+            return Some((
+                &after_quote[..end],
+                &after_quote[end + first_char.len_utf8()..],
+            ));
+        }
+    }
+    match trimmed.find(char::is_whitespace) {
+        Some(idx) => Some((&trimmed[..idx], &trimmed[idx..])),
+        None => Some((trimmed, "")),
+    }
+}
+
+/// 判断 `check_command` 是否依赖 POSIX shell（如 `sh ./check.sh`、`bash -c ...` 或 `./script.sh`）。
+#[cfg_attr(not(windows), allow(dead_code))]
+fn uses_posix_shell(command: &str) -> bool {
+    let Some((first, mut rest)) = next_shell_token(command) else {
+        return false;
+    };
+    let norm = first.replace('\\', "/");
+    let lower = norm.to_ascii_lowercase();
+    let base = lower.rsplit('/').next().unwrap_or(&lower);
+    if base == "env" || base == "env.exe" {
+        while let Some((next, tail)) = next_shell_token(rest) {
+            rest = tail;
+            if next.starts_with('-') || next.contains('=') {
+                continue;
+            }
+            let next_norm = next.replace('\\', "/").to_ascii_lowercase();
+            let next_base = next_norm.rsplit('/').next().unwrap_or(&next_norm);
+            return matches!(next_base, "sh" | "bash" | "sh.exe" | "bash.exe")
+                || next_norm.starts_with("./")
+                || next_base.ends_with(".sh");
+        }
+        return false;
+    }
+    matches!(base, "sh" | "bash" | "sh.exe" | "bash.exe")
+        || lower == "/bin/sh"
+        || lower == "/bin/bash"
+        || norm.starts_with("./")
+        || base.ends_with(".sh")
+}
+
+#[cfg(windows)]
+fn is_windows_stub_dir(dir: &Path) -> bool {
+    let lower = dir.to_string_lossy().replace('/', "\\").to_ascii_lowercase();
+    lower.contains("\\system32") || lower.contains("\\windowsapps")
+}
+
+#[cfg(windows)]
+fn find_windows_posix_sh() -> Option<(PathBuf, Vec<PathBuf>)> {
+    let path_env = std::env::var_os("PATH").unwrap_or_default();
+    let path_dirs: Vec<PathBuf> = std::env::split_paths(&path_env).collect();
+
+    let mut candidate_roots: Vec<PathBuf> = Vec::new();
+    let mut direct_sh: Option<PathBuf> = None;
+
+    for dir in &path_dirs {
+        if is_windows_stub_dir(dir) {
+            continue;
+        }
+        if direct_sh.is_none() {
+            for bin in ["sh.exe", "bash.exe"] {
+                let candidate = dir.join(bin);
+                if candidate.is_file() {
+                    direct_sh = Some(candidate);
+                    break;
+                }
+            }
+        }
+        if dir.join("git.exe").is_file() {
+            let name_lower = dir
+                .file_name()
+                .and_then(|s| s.to_str())
+                .map(|s| s.to_ascii_lowercase())
+                .unwrap_or_default();
+            if matches!(name_lower.as_str(), "cmd" | "bin") {
+                if let Some(up1) = dir.parent() {
+                    let root = if up1.file_name().and_then(|s| s.to_str()).is_some_and(|s| {
+                        s.eq_ignore_ascii_case("mingw64") || s.eq_ignore_ascii_case("usr")
+                    }) {
+                        up1.parent().unwrap_or(up1)
+                    } else {
+                        up1
+                    };
+                    if !candidate_roots.iter().any(|existing| existing == root) {
+                        candidate_roots.push(root.to_path_buf());
+                    }
+                }
+            }
+        }
+    }
+
+    for env_key in ["ProgramFiles", "ProgramFiles(x86)"] {
+        if let Some(val) = std::env::var_os(env_key) {
+            candidate_roots.push(PathBuf::from(val).join("Git"));
+        }
+    }
+    if let Some(val) = std::env::var_os("LocalAppData") {
+        candidate_roots.push(PathBuf::from(val).join("Programs").join("Git"));
+    }
+    if let Some(val) = std::env::var_os("USERPROFILE") {
+        candidate_roots.push(
+            PathBuf::from(val)
+                .join("scoop")
+                .join("apps")
+                .join("git")
+                .join("current"),
+        );
+    }
+    candidate_roots.push(PathBuf::from(r"C:\Program Files\Git"));
+    candidate_roots.push(PathBuf::from(r"C:\msys64"));
+    candidate_roots.push(PathBuf::from(r"C:\tools\msys64"));
+
+    let mut chosen_root: Option<PathBuf> = None;
+    let mut sh_path: Option<PathBuf> = None;
+
+    for root in &candidate_roots {
+        for rel in [
+            r"usr\bin\sh.exe",
+            r"bin\sh.exe",
+            r"usr\bin\bash.exe",
+            r"bin\bash.exe",
+        ] {
+            let candidate = root.join(rel);
+            if candidate.is_file() {
+                sh_path = Some(candidate);
+                chosen_root = Some(root.clone());
+                break;
+            }
+        }
+        if sh_path.is_some() {
+            break;
+        }
+    }
+
+    let sh_path = sh_path.or(direct_sh)?;
+    let mut extra_dirs: Vec<PathBuf> = Vec::new();
+    if let Some(parent) = sh_path.parent() {
+        extra_dirs.push(parent.to_path_buf());
+        if chosen_root.is_none() {
+            let p_name = parent
+                .file_name()
+                .and_then(|s| s.to_str())
+                .map(|s| s.to_ascii_lowercase())
+                .unwrap_or_default();
+            if p_name == "bin" {
+                if let Some(up1) = parent.parent() {
+                    let u_name = up1
+                        .file_name()
+                        .and_then(|s| s.to_str())
+                        .map(|s| s.to_ascii_lowercase())
+                        .unwrap_or_default();
+                    if u_name == "usr" {
+                        chosen_root = up1.parent().map(Path::to_path_buf);
+                    } else {
+                        chosen_root = Some(up1.to_path_buf());
+                    }
+                }
+            }
+        }
+    }
+    if let Some(root) = chosen_root {
+        for rel in ["usr\\bin", "mingw64\\bin", "bin"] {
+            let dir = root.join(rel);
+            if dir.is_dir() && !extra_dirs.iter().any(|existing| existing == &dir) {
+                extra_dirs.push(dir);
+            }
+        }
+    }
+    Some((sh_path, extra_dirs))
+}
+
 /// 按平台构造执行 `check_command` 的 shell。
-fn shell_command(command: &str) -> Command {
+fn shell_command(command: &str) -> std::result::Result<Command, String> {
     #[cfg(windows)]
     {
+        if uses_posix_shell(command) {
+            let Some((sh_path, extra_dirs)) = find_windows_posix_sh() else {
+                return Err(
+                    "本机 Windows 未找到 POSIX shell（sh/bash）；该工具检查命令依赖 sh，请安装 Git for Windows（含 Git Bash）或改写为跨平台检查命令"
+                        .to_string(),
+                );
+            };
+            let mut cmd = crate::process::command(&sh_path);
+            cmd.arg("-c").arg(command);
+            // Windows 仓库按 CRLF 检出 `.sh` 时需要 igncr，避免 bash 把 `\r` 当作命令字符失败。
+            cmd.env("SHELLOPTS", "igncr");
+            if !extra_dirs.is_empty() {
+                let current_path = std::env::var_os("PATH").unwrap_or_default();
+                let mut merged = extra_dirs;
+                merged.extend(std::env::split_paths(&current_path));
+                if let Ok(joined) = std::env::join_paths(merged) {
+                    cmd.env("PATH", joined);
+                }
+            }
+            return Ok(cmd);
+        }
         let mut cmd = crate::process::command("cmd");
         cmd.arg("/C").arg(command);
-        cmd
+        Ok(cmd)
     }
     #[cfg(not(windows))]
     {
         let mut cmd = crate::process::command("sh");
         cmd.arg("-c").arg(command);
-        cmd
+        Ok(cmd)
     }
 }
 
@@ -254,13 +457,40 @@ pub fn check_tool(root: &Path, state: &StateStore, slug: &str) -> Result<ToolChe
         check_output: None,
     })?;
 
-    let output = shell_command(&command)
+    let mut cmd = match shell_command(&command) {
+        Ok(cmd) => cmd,
+        Err(msg) => {
+            let checked_at = now_rfc3339();
+            state.set_tool_check(&ToolCheckRecord {
+                tool_slug: slug.to_string(),
+                status: CheckStatus::Failed,
+                latest_version: None,
+                checked_at: Some(checked_at.clone()),
+                check_output: Some(msg.clone()),
+            })?;
+            return Ok(outcome_from(
+                slug,
+                &meta.name,
+                CheckStatus::Failed,
+                None,
+                Some(checked_at),
+                Some(msg),
+                installed,
+            ));
+        }
+    };
+
+    let output = cmd
         .current_dir(&dir)
         .output()
         .map_err(|err| CoreError::io(dir.clone(), err))?;
 
-    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+    let stdout = crate::process::decode_output(&output.stdout)
+        .trim()
+        .to_string();
+    let stderr = crate::process::decode_output(&output.stderr)
+        .trim()
+        .to_string();
     let checked_at = now_rfc3339();
 
     let failed = !output.status.success() || stdout.is_empty();
@@ -508,5 +738,22 @@ mod tests {
         assert_eq!(bad.status, "failed");
         let good = outcomes.iter().find(|item| item.slug == "good").unwrap();
         assert_eq!(good.status, "checked");
+    }
+
+    #[test]
+    fn detects_posix_shell_commands() {
+        assert!(uses_posix_shell("sh ./check-latest.sh"));
+        assert!(uses_posix_shell("sh -c 'echo 1.0'"));
+        assert!(uses_posix_shell("bash ./check.sh"));
+        assert!(uses_posix_shell("\"/bin/sh\" ./check.sh"));
+        assert!(uses_posix_shell("/usr/bin/env sh ./check.sh"));
+        assert!(uses_posix_shell("env FOO=1 bash -c 'echo 1.0'"));
+        assert!(uses_posix_shell("./check-latest.sh"));
+        assert!(uses_posix_shell("scripts\\check-latest.sh"));
+
+        assert!(!uses_posix_shell(""));
+        assert!(!uses_posix_shell("echo 1.0"));
+        assert!(!uses_posix_shell("powershell -Command \"'1.0'\""));
+        assert!(!uses_posix_shell("infisical --version"));
     }
 }

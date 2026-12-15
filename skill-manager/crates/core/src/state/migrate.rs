@@ -85,6 +85,11 @@ pub fn apply(conn: &Connection) -> Result<()> {
         "user_selected",
         "INTEGER NOT NULL DEFAULT 0",
     )?;
+    // 旧版遗留的 paused_local_change 状态统一恢复为 ok（本库为唯一真值）。
+    conn.execute(
+        "UPDATE deployments SET status = 'ok' WHERE status != 'ok'",
+        [],
+    )?;
     Ok(())
 }
 

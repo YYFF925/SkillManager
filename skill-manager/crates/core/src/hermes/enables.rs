@@ -496,7 +496,10 @@ impl<'a> HermesService<'a> {
             }
             match link_state(&link) {
                 LinkState::Real if existing => {
-                    // 已是本管理器登记的实体拷贝：再次启用不覆盖档案内改动。
+                    // 已是本管理器登记的实体拷贝：保持与 default 池内容一致（保留 .usage.json）。
+                    if hash_dir_excluding_sidecars(&link)? != hash_dir_excluding_sidecars(&copy)? {
+                        replace_dir_from(&copy, &link)?;
+                    }
                 }
                 LinkState::Real => {
                     return Err(CoreError::other(format!(
@@ -672,7 +675,7 @@ impl<'a> HermesService<'a> {
                                     .remove_hermes_enable(&info.name, Domain::Shared, name)?;
                             }
                             HermesItem {
-                                name: name.clone(),
+                                name: name.to_string(),
                                 ok: true,
                                 enabled: false,
                                 message: None,
@@ -740,19 +743,17 @@ fn uninstall_profile_skill(link: &Path, copy: &Path, in_state: bool) -> Result<(
     }
 }
 
-/// 库内容写入 Hermes default 之后，刷新各具名档案中未漂移的启用拷贝。
-///
-/// 档案内相对库内容已改动的拷贝默认跳过（保留 curator / 会话改写），`--overwrite-local` 才覆盖。
-/// `.usage.json` 不参与漂移判定，覆盖时保留，以便 `hermes curator lock` 继续有效。
+/// 库内容写入 Hermes default 之后，刷新各具名档案中的启用拷贝（以库为唯一真值直接按库覆盖）。
+/// `.usage.json` 不参与对比，覆盖时保留，以便 `hermes curator lock` 继续有效。
 pub fn refresh_named_profile_copies(
     state: &StateStore,
     hermes_root: &Path,
     name: &str,
     source: &Path,
-    previous_content_hash: Option<&str>,
-    overwrite: bool,
+    _previous_content_hash: Option<&str>,
+    _overwrite: bool,
 ) -> Result<Vec<String>> {
-    let mut notes = Vec::new();
+    let notes = Vec::new();
     if !source.is_dir() {
         return Ok(notes);
     }
@@ -781,19 +782,8 @@ pub fn refresh_named_profile_copies(
         }
         let dest_hash = hash_dir_excluding_sidecars(&dest)?;
         let source_hash = hash_dir_excluding_sidecars(source)?;
-        if dest_hash.as_deref() == source_hash.as_deref() {
-            continue;
-        }
-        let in_sync_with_old = match (dest_hash.as_deref(), previous_content_hash) {
-            (Some(current), Some(old)) => current == old,
-            _ => false,
-        };
-        if overwrite || in_sync_with_old {
+        if dest_hash.as_deref() != source_hash.as_deref() {
             replace_dir_from(source, &dest)?;
-        } else {
-            notes.push(format!(
-                "档案 {profile} 的 {name} 副本已相对库内容改动，未覆盖（确认按库覆盖请用 deploy sync --overwrite-local）"
-            ));
         }
     }
     Ok(notes)

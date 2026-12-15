@@ -152,8 +152,8 @@ impl Git {
 
         Ok(GitOutput {
             status: output.status.code().unwrap_or(-1),
-            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+            stdout: crate::process::decode_output(&output.stdout),
+            stderr: crate::process::decode_output(&output.stderr),
         })
     }
 
@@ -314,28 +314,35 @@ impl Git {
             .map_err(|err| CoreError::io(self.cwd.clone(), err))?;
 
         // stdout 在后台线程收集；stderr 在本线程逐行回调，保证回调无需跨线程。
-        let stdout = child
+        let mut stdout = child
             .stdout
             .take()
             .ok_or_else(|| CoreError::other("无法读取 git 标准输出"))?;
         let reader = std::thread::spawn(move || {
-            let mut buffer = String::new();
-            for line in BufReader::new(stdout).lines().map_while(std::result::Result::ok) {
-                buffer.push_str(&line);
-                buffer.push('\n');
-            }
-            buffer
+            let mut raw = Vec::new();
+            let _ = stdout.read_to_end(&mut raw);
+            crate::process::decode_output(&raw)
         });
 
         let stderr = child
             .stderr
             .take()
             .ok_or_else(|| CoreError::other("无法读取 git 标准错误"))?;
+        let mut stderr_reader = BufReader::new(stderr);
         let mut stderr_text = String::new();
-        for line in BufReader::new(stderr).lines().map_while(std::result::Result::ok) {
+        let mut raw_line = Vec::new();
+        while stderr_reader
+            .read_until(b'\n', &mut raw_line)
+            .is_ok_and(|n| n > 0)
+        {
+            while matches!(raw_line.last(), Some(b'\n' | b'\r')) {
+                raw_line.pop();
+            }
+            let line = crate::process::decode_output(&raw_line);
             on_stderr_line(&line);
             stderr_text.push_str(&line);
             stderr_text.push('\n');
+            raw_line.clear();
         }
 
         let status = child
@@ -368,17 +375,14 @@ impl Git {
             .spawn()
             .map_err(|err| CoreError::io(self.cwd.clone(), err))?;
 
-        let stdout = child
+        let mut stdout = child
             .stdout
             .take()
             .ok_or_else(|| CoreError::other("无法读取 git 标准输出"))?;
         let reader = std::thread::spawn(move || {
-            let mut buffer = String::new();
-            for line in BufReader::new(stdout).lines().map_while(std::result::Result::ok) {
-                buffer.push_str(&line);
-                buffer.push('\n');
-            }
-            buffer
+            let mut raw = Vec::new();
+            let _ = stdout.read_to_end(&mut raw);
+            crate::process::decode_output(&raw)
         });
 
         let stderr = child
@@ -407,7 +411,7 @@ impl Git {
             let mut start = 0;
             for index in 0..pending.len() {
                 if pending[index] == b'\r' || pending[index] == b'\n' {
-                    let line = String::from_utf8_lossy(&pending[start..index]).into_owned();
+                    let line = crate::process::decode_output(&pending[start..index]);
                     if !line.is_empty() {
                         on_line(&line);
                         stderr_text.push_str(&line);
@@ -419,7 +423,7 @@ impl Git {
             pending.drain(0..start);
         }
         if !pending.is_empty() {
-            let line = String::from_utf8_lossy(&pending).into_owned();
+            let line = crate::process::decode_output(&pending);
             if !line.is_empty() {
                 on_line(&line);
                 stderr_text.push_str(&line);

@@ -1,11 +1,11 @@
 /**
- * 技能详情的“本机已有部署”：已部署目标亮显、未部署灰暗、支持收窄警告与暂停提示。
+ * 技能详情的“本机已有部署”：已部署目标亮显、未部署灰暗、支持收窄警告提示。
  *
  * 部署记录与警告来自本机状态与 core 准入；前端只做亮暗与文案组织，
- * 不提供差异合并界面；暂停项只提示并可复制定位信息交给 Agent 处理。
+ * 不提供差异合并界面；受管副本始终以 SkillManagerVault 为唯一真值直接覆盖同步。
  */
 import { useEffect, useState } from "react";
-import { Copy, Info } from "lucide-react";
+import { Info } from "lucide-react";
 
 import {
   deployStatus,
@@ -18,7 +18,7 @@ import {
 import { type TargetOption, normalizeTarget, SHARED_TARGET, targetLabel, targetOptions } from "../lib/targets";
 import { AgentIcon } from "./QuickDeploy";
 import { FastTooltip } from "./FastTooltip";
-import { Badge, Button, Notice } from "./ui";
+import { Badge } from "./ui";
 
 export interface DeploymentStatusProps {
   skill: string;
@@ -83,24 +83,6 @@ export function DeploymentStatus({
   }
 
   const warnings = mine.filter((record) => record.warning);
-  const paused = mine.filter((record) => record.status === "paused_local_change");
-
-  async function copyLocator() {
-    const lines = paused.map(
-      (record) =>
-        `${record.skill} → ${record.target}\n路径：${record.target_path}\n状态：本地副本已被外部修改，覆盖已暂停`,
-    );
-    const text = [
-      "以下受管部署副本被外部修改，管理器已暂停覆盖；请检查并整理回 SkillManagerVault 后再同步。",
-      ...lines,
-    ].join("\n\n");
-    try {
-      await navigator.clipboard.writeText(text);
-      onNotice?.(`已复制 ${paused.length} 项暂停部署的定位信息，可交给 Agent 检查。`);
-    } catch (err) {
-      onNotice?.(`复制失败：${String(err)}`);
-    }
-  }
 
   async function toggle(item: TargetOption) {
     if (busy !== null) {
@@ -185,21 +167,9 @@ export function DeploymentStatus({
         </p>
       ))}
 
-      {paused.length > 0 && (
-        <Notice tone="warn">
-          有 {paused.length} 项受管副本被外部修改，覆盖已暂停；请在目标目录检查后整理回 SkillManagerVault，
-          或由 Agent 裁决后显式按库覆盖。
-        </Notice>
-      )}
-      {paused.length > 0 && (
+      {mine.some((record) => !record.library_exists) && (
         <div className="flex flex-wrap gap-2">
-          <Button compact onClick={() => void copyLocator()}>
-            <Copy className="size-3.5" strokeWidth={1.75} />
-            复制定位信息给 Agent
-          </Button>
-          {mine.some((record) => !record.library_exists) && (
-            <Badge tone="amber">库内条目已删除，副本待处置</Badge>
-          )}
+          <Badge tone="amber">库内条目已删除，副本待处置</Badge>
         </div>
       )}
     </div>

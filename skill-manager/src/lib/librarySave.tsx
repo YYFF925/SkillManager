@@ -77,15 +77,15 @@ export function useLibrarySaveFlow({
   const synchronize = useCallback(async () => {
     onNotice("已保存，正在后台同步…");
     // 1. 先刷新本机已有部署（deploy sync 自身不触发上传）。
-    let paused = 0;
+    let failed = 0;
     try {
       const report = await deploySync();
-      paused = report.errors.length;
+      failed = report.errors.length;
     } catch (err) {
       onError(`保存后刷新本机已有部署失败：${String(err)}`);
       return;
     }
-    const deployNote = paused > 0 ? `已刷新本机已有部署（${paused} 项暂停）` : "已刷新本机已有部署";
+    const deployNote = failed > 0 ? `已刷新本机已有部署（${failed} 项未完成）` : "已刷新本机已有部署";
 
     // 2. 按已确认策略上传。
     let confirmed = false;

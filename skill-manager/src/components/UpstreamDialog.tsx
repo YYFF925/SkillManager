@@ -180,7 +180,7 @@ export function SingleSkillUpdateDialog({
         </div>
         {deleting ? (
           <p className="mt-2 text-[12px] text-muted">
-            上游已不再包含该技能；确认后将移除库内条目并清理受管部署，外改副本按暂停规则保留。
+            上游已不再包含该技能；确认后将移除库内条目并直接清理对应的受管部署。
           </p>
         ) : (
           <ChangeFiles changes={skill.changes} />

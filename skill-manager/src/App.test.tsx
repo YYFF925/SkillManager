@@ -68,7 +68,7 @@ it("预设页可从指令左侧拉取，等待期间能切页且不会重复触�
 it.each([
   { outcome: "conflict" as const, errors: [], message: "库同步存在冲突，已暂停" },
   { outcome: "disconnected" as const, errors: [], message: "远端不可用（未连接）" },
-  { outcome: "pulled" as const, errors: [{ message: "部署副本被修改，已暂停" }], message: "库已拉取，已有部署刷新部分失败" },
+  { outcome: "pulled" as const, errors: [{ message: "目标目录写入失败" }], message: "库已拉取，已有部署刷新部分失败" },
 ])("拉取返回 $outcome 时如实显示结果，并恢复更新按钮", async (report) => {
   vi.mocked(syncPull).mockResolvedValue({ ...pulled, ...report });
   render(<App />);

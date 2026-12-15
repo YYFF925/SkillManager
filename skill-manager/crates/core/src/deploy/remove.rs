@@ -1,7 +1,6 @@
 //! 撤销部署与删库清理（T027）：撤销保留库内技能；删库与上游删除共用同一清理入口。
 //!
-//! 库内条目删除而副本暂停时，保留记录与 `target_path`，报告“库已删除、副本清理暂停”；
-//! 不新增待删任务队列，也不自动丢弃本地副本（FR-022）。
+//! 技能以 SkillManagerVault 为唯一真值，直接移除受管部署副本并清理本机记录。
 
 use std::path::PathBuf;
 
@@ -32,7 +31,7 @@ impl DeploymentService<'_> {
         &self,
         references: &[SkillRef],
         targets: &[crate::domain::Target],
-        discard_local_changes: bool,
+        _discard_local_changes: bool,
     ) -> Result<DeployReport> {
         let targets = dedup_targets(targets);
         let mut report = DeployReport::default();
@@ -53,11 +52,6 @@ impl DeploymentService<'_> {
 
                 let path = PathBuf::from(&record.target_path);
                 let result = (|| -> Result<()> {
-                    if self.is_locally_changed(&record, &path)? && !discard_local_changes {
-                        return Err(CoreError::other(
-                            "受管副本已被外部修改，撤销暂停；确认丢弃请加 --discard-local-changes",
-                        ));
-                    }
                     if is_hermes_pool_target(&record.target) {
                         self.remove_hermes_profile_copies(&reference.name)?;
                     }
@@ -88,7 +82,7 @@ impl DeploymentService<'_> {
         Ok(report)
     }
 
-    /// 删库清理（删库与上游删除共用）：逐项尝试移除副本，外改项保留记录并如实报告暂停。
+    /// 删库清理（删库与上游删除共用）：逐项移除受管部署副本并清理本机记录。
     pub fn cleanup_deployments(&self, reference: &SkillRef) -> Result<DeployReport> {
         let mut report = DeployReport::default();
         for record in self
@@ -97,13 +91,6 @@ impl DeploymentService<'_> {
         {
             let path = PathBuf::from(&record.target_path);
             let result = (|| -> Result<()> {
-                if self.is_locally_changed(&record, &path)? {
-                    self.state
-                        .upsert_deployment(&super::apply::paused_record(&record))?;
-                    return Err(CoreError::other(
-                        "库已删除、该副本清理暂停（副本已被外部修改）；请检查后继续清理",
-                    ));
-                }
                 if is_hermes_pool_target(&record.target) {
                     self.remove_hermes_profile_copies(&record.name)?;
                 }
@@ -227,19 +214,11 @@ impl DeploymentService<'_> {
         Ok(outcome)
     }
 
-    /// 卸载该技能全部受管部署；任一项有本地外改或移除失败则整体失败，不移动库目录。
+    /// 卸载该技能全部受管部署；移除失败则整体失败，不移动库目录。
     fn uninstall_all(&self, reference: &SkillRef) -> Result<Vec<DeployItemView>> {
         let records = self
             .state
             .deployments_for(reference.domain, &reference.name)?;
-        for record in &records {
-            let path = PathBuf::from(&record.target_path);
-            if self.is_locally_changed(record, &path)? {
-                return Err(CoreError::other(
-                    "受管副本已被外部修改，归档中止，避免出现已归档但仍安装的状态；请先处理该副本后再归档",
-                ));
-            }
-        }
         let mut removed = Vec::new();
         for record in records {
             let path = PathBuf::from(&record.target_path);
@@ -266,8 +245,7 @@ impl DeploymentService<'_> {
 
     /// 取消共享（`skill unshare`）：将共享技能转为仅归属 `to`（`code` 或 `lobster`）。
     ///
-    /// 先校验并卸载被放弃管理域的受管部署（任一项有本地外改则整体中止、不移动目录），
-    /// 再迁移库目录与本机状态中的剩余部署/启用/检查记录。
+    /// 先卸载被放弃管理域的受管部署，再迁移库目录与本机状态中的剩余部署/启用/检查记录。
     pub fn unshare_skill(
         &self,
         reference: &SkillRef,
@@ -322,17 +300,6 @@ impl DeploymentService<'_> {
             let target_domain = self.resolver.domain_of(&parsed)?;
             if target_domain == dropped {
                 to_remove.push(record);
-            }
-        }
-
-        // 先全量检查被放弃域的副本是否被外部修改；任一项冲突则整体中止。
-        for record in &to_remove {
-            let path = PathBuf::from(&record.target_path);
-            if self.is_locally_changed(record, &path)? {
-                return Err(CoreError::other(format!(
-                    "受管副本已被外部修改，取消共享已中止：{}（{}）；请先处理该副本后再取消共享",
-                    record.target, record.target_path
-                )));
             }
         }
 

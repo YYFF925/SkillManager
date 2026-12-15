@@ -31,12 +31,15 @@ skill category rename --domain <domain> <old> <new>          # 重命名一级�
 skill move <ref> (--category <c> | --uncategorized)          # 移目录、不改名
 skill copy <ref> --to <domain> [--category <c> | --uncategorized]
 skill share <ref>                                           # 升级为两库共享（shared/<name>），另一库同名时阻止
-skill unshare <ref> --to <code|lobster>                     # 取消共享到指定单库（先卸载放弃域受管部署，有外改则中止）
-skill delete <ref>...                                       # 删库并清理；本地外改副本暂停
-skill archive add <ref>...                                  # 先卸载全部受管部署，成功后才移入 archive/
+skill unshare <ref> --to <code|lobster>                     # 取消共享到指定单库（直接清理放弃域受管部署并迁移目录与记录）
+skill delete <ref>...                                       # 删库并直接清理所有受管部署
+skill archive add <ref>...                                  # 直接卸载全部受管部署，成功后移入 archive/
 skill archive list [--domain <domain>]                      # 列出已归档技能（含原分类、标签、库内相对路径）
 skill archive restore <ref>...                              # 还原到正常库，保留分类与标签，不重新部署
 skill archive delete <ref>...                               # 从归档永久删除
+skill file read <ref> --path <relative-path>                # 读取技能目录内指定文件（限制在技能目录边界内）
+skill file write <ref> --path <relative-path> (--file <path> | --stdin) # 写入/创建技能文件（禁止 .manager/.git，供内置 Agent 与显式维护）
+skill file remove <ref> --path <relative-path>              # 删除技能内辅助文件（幂等；禁止删除 SKILL.md）
 skill translation get <ref>
 skill translation set <ref> (--file <path> | --stdin)        # 按当前原文保存译文并更新时效依据
 skill translation remove <ref>
@@ -44,14 +47,14 @@ skill overlay list <ref>
 skill overlay get <ref> --path <relative-path> [--agent <key>] [--os <os>]
 skill overlay set <ref> --path <relative-path> (--file <path> | --stdin) [--agent <key>] [--os <os>]
 skill overlay remove <ref> --path <relative-path> [--agent <key>] [--os <os>]
-skill task <ref>... [--requirement <text>]                     # 单项/多选技能维护任务
+skill task <ref>... [--requirement <text>]                     # 单项/多选技能维护任务（引导外部 Agent 提 Issue）
 ```
 
 - `--agents all` / `--oses all` 删除对应限制键，`none` 写显式空集合；未传保持原声明，不能清除本机未显示的 Agent 声明。
 - `--tags` 是替换标签集合；`tag add/detach` 仅增减目标标签；空字符串清空集合。`--preset` 须同时给 `--domain`，避免跨域同 id 歧义。
 - overlay 命令省略的维度表示该维度通用；同一相对路径的优先顺序与文件布局由 M2 T021 先落定，不在入口另定规则。
-- `skill archive add` 先卸载该技能全部受管部署，任一项有本地外改或移除失败则该项不移入归档，避免出现已归档但仍安装的状态；卸载已成功但移动失败时如实报告「已卸载、未归档」，技能仍在正常库。`restore` 保留原分类与 `.manager`，不部署；目标处已有同名活技能则拒绝。`delete` 只删归档目录，不触及正常库。
-- `skill task` 对单个或多个明确技能生成一份维护说明；保留 FR-051 规定的用户要求、库/技能路径、管理资料概况和本机已有部署。规范仅引用配套维护 Skill，正文/完整文件由 Agent 到库内读取；生成任务不改库、不部署、不上传。
+- `skill archive add` 直接卸载该技能全部受管部署，卸载成功后再移入 `archive/`（I/O 移除失败时不移入归档，避免已归档仍残留在目标目录）；卸载已成功但移动失败时如实报告「已卸载、未归档」，技能仍在正常库。`restore` 保留原分类与 `.manager`，不部署；目标处已有同名活技能则拒绝。`delete` 只删归档目录，不触及正常库。
+- `skill task` 对单个或多个明确技能生成一份维护说明；保留 FR-051 规定的用户要求、库/技能路径、管理资料概况和本机已有部署。提示词引导外部 Agent 遵循 `skill-manager-maintenance` 的只读排查规范并向 `SkillManagerVault` GitHub 仓库提交完整 Issue，不在本地直接改库、改副本或上传。
   `--requirement` 可省略（与 `tool task` 一致），省略时任务文本如实写明"未填写（按技能现有管理资料与配套维护 Skill 规范执行）"，不编造用户要求。契约不把用户要求设为必填：FR-051 只要求"保留用户要求"，省略即如实表达为未填写，比强制报错更贴近"生成可复制任务"的用途，且与工具维护任务的处理一致；实现按此为准。
 
 ### skill — 获取与上游维护
@@ -85,17 +88,17 @@ skill skip <ref> [--version <commit-oid>] | skill unskip <ref> | skill skipped
 ```text
 deploy to <target> <ref>... [--also-target <target>...]
 deploy preset <domain> <preset-id> --to <target> [--also-target <target>...]
-deploy undo <target> <ref>... [--also-target <target>...] [--discard-local-changes]
+deploy undo <target> <ref>... [--also-target <target>...]
 deploy undo-preset <domain> <preset-id> --from <target> [--also-target <target>...]
-deploy sync [--ref <ref>] [--target <target>] [--overwrite-local]
-deploy status [--target <target>] [--paused]
+deploy sync [--ref <ref>] [--target <target>]
+deploy status [--target <target>]
 ```
 
-- `--also-target` 指定本次其他目标，支持一次多技能至多目标，以及预设至多目标；每个技能/目标组合复用同一准入、暂停和结果表达，不增加批次实体或整批回滚。未传则只处理一个目标。
-- 普通部署/同步/撤销遇受管副本外改均暂停该项。Agent 整理并获得用户裁决后，可对明确的单项 `--ref` 与 `--target` 使用 `sync --overwrite-local` 按库覆盖；确认丢弃待清理副本时可显式 `undo --discard-local-changes`。这是执行裁决的参数，不是自动合并或冲突分析功能；GUI 给出暂停信息和外部维护任务，不提供内置合并界面。
+- `--also-target` 指定本次其他目标，支持一次多技能至多目标，以及预设至多目标；每个技能/目标组合复用同一准入与结果表达，不增加批次实体或整批回滚。未传则只处理一个目标。
+- `SkillManagerVault` 为唯一真值：普通 `deploy to` / `deploy sync` / `deploy undo` 始终直接按库内当前版本覆盖或清理对应受管副本，不再因副本外部改动而暂停；兼容参数 `--overwrite-local`、`--discard-local-changes`、`deploy status --paused` 已从帮助隐藏仅作无副作用兼容保留。
 - `deploy sync --ref` 在技能不存在时必须失败。带 `--target` 却没有任何匹配的本机部署记录必须失败，不得返回空的 `success`。仅 `--ref` 且技能存在、但该技能尚无部署记录时仍可为空成功（例如刚入库尚未部署）。未带过滤条件且本机没有任何部署记录时仍可为空成功。
-- 撤销保留库技能。库技能已删除而副本暂停时，仍可按本机记录定位并继续清理；记录在副本成功移除后才删除。
-- `skill delete --json` 的 `data` 含 `deleted`、`cleanup` 与 `paused`（清理因外改暂停的项）；`paused` 同时出现在 `errors[]`。
+- 撤销保留库技能，并直接清理目标受管副本与记录。
+- `skill delete --json` 的 `data` 含 `deleted`、`cleanup` 与兼容空数组 `paused`。
 
 ### preset — 预设
 
@@ -209,23 +212,23 @@ settings capacity
 - 默认中文人类可读；`--json` 使用统一对象 `result`（`success|partial|failed`）、`data`、`errors`；批量逐项给出对象、结果与原因；错误含技能/目标/实际路径。成功退出 0，失败或部分未完成退出非零。
 - 上游/工具检查可以保存本机检查结果、时间与获取缓存；不应用技能变化、不变更采用版本/部署、不改工具安装事实。`sync status/conflicts` 只读取事实，不提交或推送。
 - 管理域边界与支持声明限制新增部署/档案启用；不阻止库内维护、撤销或禁用。已有使用因范围收窄保留并警告。
-- 批量不适用、同名、暂停、失败逐项报告，其余继续；不要求整批回滚。库内同名写入阻止与未受管目标同名覆盖不是同一种冲突。
+- 批量不适用、同名或 I/O 失败逐项报告，其余继续；不要求整批回滚。库内同名写入阻止与未受管目标同名覆盖不是同一种冲突。
 
 ## FR-050 覆盖对照
 
 | 规格要求 | CLI 路径 | GUI / 责任边界 |
 |---|---|---|
-| 组合查询/正文/文件详情 | skill list/get/read | 同一核心查询与详情 |
+| 组合查询/正文/文件详情与读写删 | `skill list/get/read`、`skill file read/write/remove` | 查询详情同核心；文件直写供内置 Agent 与显式 CLI 使用，外部 Agent 禁改 |
 | 入库/收编/自建/跨域复制 | skill preview/import/adopt/adopt-hermes/create/copy | 部分入库/收编/复制；自建可生成 Agent 任务 |
 | 上游检查/单项与仓库更新 | skill check/update/update-repo | 查看后显式采用 |
 | 新增拒绝/版本跳过与恢复 | skill reject-new/rejected/skip/unskip/skipped，update --to | 明确拒绝、查看跳过及恢复/采用 |
-| 部署/撤销/同步/暂停处置 | deploy to/undo/sync/status | 同一核心；暂停后交 Agent/用户裁决 |
+| 部署/撤销/同步 | deploy to/undo/sync/status | 同一核心；以本库为唯一真值直接覆盖/清理 |
 | 预设 | preset *（含 reorder/reorder-members），deploy preset/undo-preset | 定义/两种显示排序与部署分开 |
 | 标签/分类/注释/支持范围 | skill tag/set/move、skill category rename | 同一核心资料维护 |
 | 归档/还原/从归档删除 | skill archive add/list/restore/delete | 设置页「查看归档」；技能库卡片/批量/详情归档 |
 | 译文/覆盖层维护 | skill translation * / overlay * | 同一管理资料入口 |
 | Hermes | hermes *，skill adopt-hermes | 只读详情/明确启停/收编 |
-| 技能维护任务 | skill task <ref>... | 单项/多选，保留事实上下文，规范引用维护 Skill |
+| 技能维护任务 | skill task <ref>... | 单项/多选，规范引导外部 Agent 提完整 GitHub Issue |
 | 工具清单/状态/检查 | tool list/get/check | 软件执行登记检查 |
 | 工具登记/修改/本机回写 | tool register/set/set-install/skill-link | GUI 交外部 Agent 的任务入口，Agent 核实后 CLI 写回 |
 | 工具维护任务 | tool task | 生成/复制，不冒充执行 |
@@ -244,10 +247,11 @@ settings capacity
 | FR-050 操作 | CLI 路径 | 验证方式 | 结论 |
 |---|---|---|---|
 | 组合查询/正文/文件详情 | `skill list`（含 `--deployed-to` 按本机部署记录筛选）/`get`/`read` | 实际执行并核对 JSON 键 | 通过 |
+| 技能目录文件读写删 | `skill file read/write/remove` | 实际执行并核对边界拦截 | 通过 |
 | 入库/收编/自建/跨域复制 | `skill preview/import/adopt/adopt-hermes/create/copy` | 实际执行；入库含显式子路径与来源记录 | 通过 |
 | 上游检查/单项与仓库更新 | `skill check`（`<ref>`/`--repo`/`--all` 三者之一必给）/`update`/`update-repo` | 实际执行；检查只写事实不应用 | 通过 |
 | 新增拒绝/跳过与恢复 | `skill reject-new/rejected/skip/unskip/skipped`，`update --to` | 实际执行 | 通过 |
-| 部署/撤销/同步/暂停处置 | `deploy to/preset/undo/undo-preset/sync/status` | 实际执行 | 通过 |
+| 部署/撤销/同步 | `deploy to/preset/undo/undo-preset/sync/status` | 实际执行（含外改直接覆盖/清理） | 通过 |
 | 预设 | `preset list/get/create/delete/members/rename/icon/reorder/reorder-members` | 实际执行；两种排序校验全量排列 | 通过 |
 | 标签/分类/注释/支持范围 | `skill tag add/detach/rename/remove`、`skill set`、`skill move`、`skill category rename` | 实际执行；`--agents all/none/csv` 写回核对 | 通过 |
 | 译文/覆盖层维护 | `skill translation get/set/remove`、`skill overlay list/get/set/remove` | 实际执行；`set` 缺 `--file/--stdin` 报错退出 1 | 通过 |

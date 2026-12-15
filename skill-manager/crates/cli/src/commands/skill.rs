@@ -50,7 +50,7 @@ pub enum SkillAction {
     Category(CategoryCommand),
     /// 移动到一级分类（不改变技能名）。
     Move(MoveArgs),
-    /// 删除库内技能并清理其受管部署（本地外改副本暂停）。
+    /// 删除库内技能并清理其受管部署。
     Delete(DeleteArgs),
     /// 归档：卸载全部受管部署后移出正常技能库。
     #[command(subcommand)]
@@ -61,6 +61,9 @@ pub enum SkillAction {
     /// 覆盖层维护。
     #[command(subcommand)]
     Overlay(OverlayCommand),
+    /// 技能目录内文件直接读写与删除。
+    #[command(subcommand)]
+    File(FileCommand),
     /// 收编 Hermes 档案独有技能到龙虾库并部署 default 档案。
     AdoptHermes(AdoptHermesArgs),
     /// 获取并列出来源仓库的技能候选（不入库；真实进度与可取消）。
@@ -340,6 +343,42 @@ pub struct OverlaySetArgs {
     pub stdin: bool,
 }
 
+#[derive(Subcommand, Debug)]
+pub enum FileCommand {
+    /// 读取技能目录内指定相对路径文件。
+    Read(FileReadArgs),
+    /// 写入或创建技能目录内普通文件（禁止改 .manager/ 与 .git/）。
+    Write(FileWriteArgs),
+    /// 删除技能目录内普通文件（幂等；禁止删除 SKILL.md）。
+    Remove(FileReadArgs),
+}
+
+#[derive(Args, Debug)]
+pub struct FileReadArgs {
+    /// 技能引用 `<domain>/<name>`。
+    #[arg(value_name = "ref")]
+    pub reference: String,
+    /// 技能目录内的相对路径。
+    #[arg(long, value_name = "relative-path")]
+    pub path: String,
+}
+
+#[derive(Args, Debug)]
+pub struct FileWriteArgs {
+    /// 技能引用 `<domain>/<name>`。
+    #[arg(value_name = "ref")]
+    pub reference: String,
+    /// 技能目录内的相对路径。
+    #[arg(long, value_name = "relative-path")]
+    pub path: String,
+    /// 从文件读取写入内容。
+    #[arg(long, value_name = "path", conflicts_with = "stdin")]
+    pub file: Option<PathBuf>,
+    /// 从标准输入读取写入内容。
+    #[arg(long, conflicts_with = "file")]
+    pub stdin: bool,
+}
+
 /// 分发 `skill` 子命令，返回结构化结果与默认（人类可读）文本。
 pub fn run(
     command: SkillCommand,
@@ -369,6 +408,7 @@ fn dispatch(
         SkillAction::Archive(command) => archive(ctx, command),
         SkillAction::Translation(command) => translation(ctx, command),
         SkillAction::Overlay(command) => overlay(ctx, command),
+        SkillAction::File(command) => file(ctx, command),
         SkillAction::AdoptHermes(args) => super::hermes::adopt(ctx, &args.profile, &args.names),
         SkillAction::Preview(args) => super::acquire::preview(ctx, args),
         SkillAction::Import(args) => super::acquire::import(ctx, args),
@@ -1213,5 +1253,82 @@ fn dimension_label(agent: &Option<String>, os: &Option<String>) -> String {
         (Some(agent), None) => format!("{agent} · 通用系统"),
         (None, Some(os)) => format!("通用 Agent · {os}"),
         (None, None) => "通用".to_string(),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// file（技能目录内文件直接读写删）
+// ---------------------------------------------------------------------------
+
+fn file(ctx: &AppContext, command: FileCommand) -> Result<(CliResult, String)> {
+    let root = vault_root(ctx)?;
+    match command {
+        FileCommand::Read(args) => {
+            let reference = parse_ref(&args.reference)?;
+            let dir = manage::locate(&root, &reference)?;
+            let base = dir.canonicalize().map_err(|err| CoreError::io(dir.clone(), err))?;
+            let candidate = dir.join(&args.path);
+            let real = candidate
+                .canonicalize()
+                .map_err(|err| CoreError::io(candidate.clone(), err))?;
+            if !real.starts_with(&base) {
+                return Err(CoreError::other(format!(
+                    "只能阅读技能目录内的文件：{}",
+                    args.path
+                )));
+            }
+            let bytes = std::fs::read(&real).map_err(|err| CoreError::io(real, err))?;
+            let size = bytes.len() as u64;
+            let (text, binary) = match String::from_utf8(bytes) {
+                Ok(text) => (Some(text), false),
+                Err(_) => (None, true),
+            };
+            let data = json!({
+                "skill": reference.to_string(),
+                "path": args.path,
+                "binary": binary,
+                "size": size,
+                "text": text,
+            });
+            let human = match &data["text"] {
+                Value::String(text) => format!("{}（{} 字节）\n\n{text}", args.path, size),
+                _ => format!("{} 为二进制文件（{} 字节）", args.path, size),
+            };
+            Ok((CliResult::from_data(&data), human))
+        }
+        FileCommand::Write(args) => {
+            let reference = parse_ref(&args.reference)?;
+            let bytes = match (&args.file, args.stdin) {
+                (Some(path), false) => read_file_bytes(path)?,
+                (None, true) => read_stdin_bytes()?,
+                _ => {
+                    return Err(CoreError::other("必须指定 --file <path> 或 --stdin 之一"));
+                }
+            };
+            let (_, size) = manage::write_skill_file(&root, &reference, &args.path, &bytes)?;
+            let data = json!({
+                "skill": reference.to_string(),
+                "path": args.path,
+                "size": size,
+                "written": true,
+            });
+            let human = format!("已写入 {reference} 的文件 {}（{size} 字节）", args.path);
+            Ok((CliResult::from_data(&data), human))
+        }
+        FileCommand::Remove(args) => {
+            let reference = parse_ref(&args.reference)?;
+            let removed = manage::remove_skill_file(&root, &reference, &args.path)?;
+            let data = json!({
+                "skill": reference.to_string(),
+                "path": args.path,
+                "removed": removed,
+            });
+            let human = if removed {
+                format!("已删除 {reference} 的文件 {}", args.path)
+            } else {
+                format!("{reference} 不存在文件 {}", args.path)
+            };
+            Ok((CliResult::from_data(&data), human))
+        }
     }
 }

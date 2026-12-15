@@ -1,6 +1,6 @@
 ---
 name: skill-manager-hermes
-description: 维护 Skill Manager 的 SkillManagerVault：.manager 格式、目录与同名规则、原文/译文/注释/覆盖层边界、来源更新与同项合并、部署与上传约定、冲突暂停处理、本机 Hermes 目录的同名副本与漂移修复、CLI 参考与工具中心登记/检查/回写流程、技能与知识库的日常分流治理
+description: 维护 Skill Manager 的 SkillManagerVault：.manager 格式、目录与同名规则、原文/译文/注释/覆盖层边界、来源更新与同项合并、部署与上传约定、跨机同步冲突处理、本机 Hermes 目录的同名副本与漂移修复、CLI 参考与工具中心登记/检查/回写流程、技能与知识库的日常分流治理
 ---
 
 # Skill Manager 库维护规范
@@ -183,8 +183,7 @@ registered_at: 2026-10-15
 - **分类保留本地**（分类是目录位置，非上游项）。
 - **原文变化**保留已有译文并更新“译文待更新”提示（见 §3.2）。
 - **技能内文件删除**：只移除对应文件，其他变化照常应用，技能与已有部署继续保留并刷新。
-- **整个技能被上游删除**：批量更新不自动删除，报告待显式处理；经确认的单技能删除才清库并清理部署
-  （受管副本被外改则暂停，见 §7）。**技能改名**呈现为“删除旧技能 + 新增候选”。
+- **整个技能被上游删除**：批量更新不自动删除，报告待显式处理；经确认的单技能删除才清库并直接清理对应的受管部署。**技能改名**呈现为“删除旧技能 + 新增候选”。
 - **新增候选**：首次 `import` 时已存在的候选记入发现基线（`seen_subpaths`），**不冒充“后来新增”**、
   也不被记作明确拒绝。基线之后新出现且仍存在的候选保持“后来新增”提示；更新其他技能不等于处理它。
   明确“不入库并记住”用 `skill reject-new`（写 `rejected_subpaths`，随库共享）；
@@ -224,19 +223,15 @@ registered_at: 2026-10-15
    已启用指令目标会按“全局在前、专属在后”覆盖规则刷新，但不新增启用目标、不改本机路径；
    不覆盖 Hermes 档案 `SOUL.md`（SOUL 由 Hermes 自身管理）。
 
-## 七、冲突与暂停处理
+## 七、部署真值与跨机同步冲突
 
-### 7.1 部署副本被外部修改（受管副本外改）
+### 7.1 受管部署副本覆盖规则（本库为唯一真值）
 
-普通部署/同步/撤销遇到受管副本被外部修改，会**暂停该项**（`paused_local_change`），其余项继续，
-不要求整批回滚、不自动合并。处理方式：
+`SkillManagerVault` 始终是所有受管技能的唯一真值。普通 `deploy to`、`deploy sync`、`deploy undo`
+遇本机受管副本与记录不同时，**直接以库内当前版本覆盖或清理**，不再暂停也不保留“外部修改”分叉：
 
-1. 向用户说明暂停项、目标与实际路径，由用户裁决（保留用户改动，还是按库覆盖）。
-2. 用户确认按库覆盖：`deploy sync --ref <ref> --target <target> --overwrite-local`。
-3. 库内技能已删除而副本暂停：按下本机记录定位，用户确认丢弃待清理副本后执行
-   `deploy undo <target> <ref> --discard-local-changes`；记录在副本成功移除后才删除。
-
-这是执行用户裁决的参数，不是自动合并或冲突分析功能；不要新建应用内合并流程。
+1. 若本机或外部 Agent 需要修改技能，不得长期手改受管副本或直接修改本地 Vault，应通过 `skill-manager-maintenance` 向 `SkillManagerVault` GitHub 仓库提交完整 Issue，待上游入库后通过 `sync pull` 同步。
+2. 兼容参数 `--overwrite-local`、`--discard-local-changes`、`deploy status --paused` 已废弃且从帮助隐藏，不再使用。
 
 ### 7.2 跨机同步冲突
 
@@ -300,8 +295,8 @@ skill-manager skill skip|unskip <ref> | skill-manager skill skipped
 
 # 部署与同步
 skill-manager deploy to <target> <ref>… [--also-target <target>…]
-skill-manager deploy sync [--ref <ref>] [--target <target>] [--overwrite-local]
-skill-manager deploy status [--target <target>] [--paused]
+skill-manager deploy sync [--ref <ref>] [--target <target>]
+skill-manager deploy status [--target <target>]
 skill-manager sync pull | sync push | sync status | sync conflicts
 
 # Hermes
@@ -317,7 +312,7 @@ skill-manager tool set-install <slug> --version <实际版本> [--method <text>]
 `<target>` = Agent key、`shared`（共享目录）或 `hermes:default`。
 **`deploy sync`/`undo` 的目标串要逐字照抄 `deploy status` / `skill get` 里的部署记录**（常见形如 `agent:hermes`）。
 `--ref` 技能不存在、或带了 `--target` 却没有任何匹配记录时命令失败，不再返回空的 `success`。仅 `--ref` 且技能存在但还没有部署记录时仍可空成功。
-同步后仍须复查 `deploy status --paused` 确实变少。
+同步后可复查 `deploy status` 确认状态为 `ok`。
 `HERMES_HOME` 必须指向 Hermes **根**（里面有 `skills/` 和 `profiles/`），不要设成某个 `profiles/<档案>`；
 指错时 `hermes list/enable` 会报档案不存在并提示应改成根目录，不会自动去上一级。
 `--agents all` 删除限制键、`none` 写显式空集合；`--tags` 是**替换**集合，空字符串清空。
@@ -413,7 +408,7 @@ skills:                        # 配套 Skill 关联
   常见 `code/x` → `shared`（`~/.agents/skills/x`）、`lobster/x` → `agent:hermes`（`~/.hermes/skills/x`）。而 `shared/<name>` 为底层共享单一真值，同时拥有编码域与龙虾域的部署记录，修改 `shared/<name>` 后运行 `deploy sync --ref shared/<name>` 会同时刷新两域已有部署。
 - 所以**动手前先读部署记录**：`skill get <ref>` 看 `deployments[].target_path`，确认要修的是哪个条目的部署。
   按名字随便挑一个条目改，会写进没有部署的那份：白做一趟，还凭空多出一份漂移，后续排查更乱。
-- 排查顺序：`deploy status --paused` 拿到暂停的 `<ref>`（`<code|lobster|shared>/<name>`）→ `skill get` 确认目标路径 → 再决定改哪个文件。
+- 排查顺序：`deploy status` 确认异常或待核对项的 `<ref>`（`<code|lobster|shared>/<name>`）→ `skill get` 确认目标路径 → 再决定改哪个文件。
 
 ### 10.2 库内与部署侧各有独有内容时：联合并，不整份覆盖
 
@@ -428,8 +423,8 @@ skills:                        # 配套 Skill 关联
 | 整份文件部署侧明显陈旧（旧平台路径、旧逻辑脚本） | 整文件跳过，保留库内 |
 
 合并后必查：入口文件 `description` 无残留 `<注释>｜`；部署侧独有的 `references/`、`scripts/` 已补进库
-（正文引用了它们）；逐个 `deploy sync --ref <domain>/<name> --target <target> --overwrite-local`；
-最后 `deploy status --paused` 必须归零，再 `sync push`。
+（正文引用了它们）；逐个 `deploy sync --ref <domain>/<name> --target <target>`；
+确认 `deploy status` 一切正常，再 `sync push`。
 
 上面的三类合并可直接用 `scripts/merge-drift.py` 做（默认 dry-run，`--write` 才落盘并先备份）：
 
@@ -513,26 +508,26 @@ Hermes 有两条**独立的**自动写入通道，都会改到技能内容，必
 - `skills.write_approval: true`：只拦 `skill_manage` 的写动作（staged 到 `~/.hermes/pending/skills/`，用 `/skills pending|diff|approve` 处理）；**file 工具直写不受控**。
 - `skills.external_dirs`：只拦 delete/archive，**内容照样可写**（`skill_manager_guards._background_review_delete_guard` 原文：Content writes are not gated by ownership）。所以外部目录**不能**当作内容只读隔离。
 
-**部署副本被自动改写 = `paused_local_change` 的常见来源**：2026-11-17 实测本机 9 项部署全部暂停，全局 ledger 里 `actor=curator` 的 patch 达 153 次、write_file 27 次，且写入路径正是部署副本。
+**部署副本被自动改写会在下次同步时按库直接覆盖**：2026-11-17 实测全局 ledger 里 `actor=curator` 的 patch 达 153 次、write_file 27 次，且写入路径正是部署副本。随着 `SkillManagerVault` 成为唯一真值，普通 `deploy sync` 会直接按库内原件覆盖受管副本（外部如需改进应改提上游 Issue）。
 
 ### 12.1 让「库内原件 = 运行副本」：符号链接式部署（实测可行）
 
 把部署路径从拷贝换成指向库内原件的符号链接，三项实测结论（2026-11-17，`lobster/symlink-probe` 探针）：
 
 1. 经部署路径写入会**写穿到库内原件**（内容落在库，`git status` 立即可见）；
-2. `deploy status` 仍报 `ok`（源与部署是同一份文件，哈希一致），**不再产生 `paused_local_change`**；
-3. 之后跑 `deploy sync`（不带 `--overwrite-local`）会提示「受管副本已被外部修改，已暂停覆盖」——这是**记录哈希过期**，不是内容分叉；内容本身已一致，可忽略或在 GUI 点一次「按库覆盖」清零。
+2. `deploy status` 仍报 `ok`（源与部署是同一份文件，哈希一致）；
+3. 之后跑 `deploy sync` 会直接刷新状态记录，不会再以「受管副本已被外部修改，已暂停覆盖」阻塞同步。
 
-配套限制（实测演进）：v0.1.12 及以前 `--overwrite-local` 与 `skill delete` 这类破坏性动作 CLI 拒绝执行（报「破坏性操作需要有效的界面会话」）；v0.1.13 起 Agent/CLI 的删除与覆盖不再强制界面确认，可直接执行。
+配套限制（实测演进）：v0.1.12 及以前部分破坏性动作在 CLI 拒绝执行（报「破坏性操作需要有效的界面会话」）；v0.1.13 起 Agent/CLI 的删除与清理动作不再强制界面确认，可直接执行。
 
-因此规划「自动改进按规则走」时：先决定部署形态（拷贝 or 符号链接），再决定自动写入范围；不要只关开关而留着拷贝式部署，否则漂移会再次累积。
+因此规划「自动改进按规则走」时：先决定部署形态（拷贝 or 符号链接），再决定自动写入范围；不要只关开关而留着拷贝式部署，否则本机改动会在下次 `deploy sync` 时被库内真值直接覆盖。
 
 ### 12.2 具名档案启用必须是实体拷贝，否则 lock 看不见
 
 `hermes curator lock` 用 `Path.rglob`（不跟随符号链接）找技能；加载器 `os.walk(followlinks=True)` 却能顺着链接写穿到 `~/.hermes/skills`。
 因此具名档案启用改为独立拷贝：锁写在该档案自己的 `skills/.usage.json` / 技能目录里，锁 default 保护不了其他档案的会话。
 
-- 从库更新 default 后跑 `deploy sync`：未改动的档案拷贝跟着刷新；档案内已改（含自动改进）的拷贝默认跳过。
+- 从库更新 default 后跑 `deploy sync`：所有已启用档案的受管实体拷贝都会直接按库内新版刷新。
 - 同步时保留技能目录里的 `.usage.json`，避免把 lock 冲掉。
 - 禁用 `hermes disable <profile> <name>` 只删该档案拷贝，不动 default 池。
 - 不要把 `HERMES_HOME` 设成某个 `profiles/<档案>`：那会把该档案当成 Hermes 根，查找其他档案会报不存在。

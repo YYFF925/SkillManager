@@ -13,7 +13,8 @@ use crate::commands::instruction::InstructionAction;
 use crate::commands::preset::PresetAction;
 use crate::commands::settings::SettingsAction;
 use crate::commands::skill::{
-    ArchiveCommand, CategoryCommand, OverlayCommand, SkillAction, TagCommand, TranslationCommand,
+    ArchiveCommand, CategoryCommand, FileCommand, OverlayCommand, SkillAction, TagCommand,
+    TranslationCommand,
 };
 use crate::commands::sync::SyncAction;
 use crate::commands::tool::ToolAction;
@@ -130,6 +131,21 @@ pub fn to_invoke(command: &Command) -> Option<(String, Value)> {
                     "path": args.path,
                     "agent": args.agent,
                     "os": args.os,
+                }),
+            )),
+            SkillAction::File(FileCommand::Write(args)) => Some((
+                "skill_file_write".into(),
+                json!({
+                    "reference": args.reference,
+                    "path": args.path,
+                    "content": read_maybe_file(args.file.as_ref(), args.stdin)?,
+                }),
+            )),
+            SkillAction::File(FileCommand::Remove(args)) => Some((
+                "skill_file_remove".into(),
+                json!({
+                    "reference": args.reference,
+                    "path": args.path,
                 }),
             )),
             SkillAction::Import(args) => Some((
@@ -476,6 +492,7 @@ pub fn is_write(command: &Command) -> bool {
                 | SkillAction::Archive(ArchiveCommand::List { .. })
                 | SkillAction::Translation(TranslationCommand::Get(_))
                 | SkillAction::Overlay(OverlayCommand::List(_) | OverlayCommand::Get(_))
+                | SkillAction::File(FileCommand::Read(_))
         ),
         Command::Preset(cmd) => !matches!(cmd.action, PresetAction::List(_) | PresetAction::Get(_)),
         Command::Agent(cmd) => !matches!(
@@ -580,5 +597,48 @@ mod tests {
         });
         let (name, _) = to_invoke(&archive).expect("archive add must forward");
         assert_eq!(name, "skill_archive");
+    }
+
+    #[test]
+    fn skill_file_commands_respect_read_write_boundary() {
+        use crate::commands::skill::{
+            FileCommand, FileReadArgs, FileWriteArgs, SkillCommand,
+        };
+        let read = Command::Skill(SkillCommand {
+            action: SkillAction::File(FileCommand::Read(FileReadArgs {
+                reference: "code/demo".into(),
+                path: "SKILL.md".into(),
+            })),
+        });
+        assert!(!is_write(&read));
+        assert!(to_invoke(&read).is_none());
+
+        let tmp = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(tmp.path(), "hello").unwrap();
+        let write = Command::Skill(SkillCommand {
+            action: SkillAction::File(FileCommand::Write(FileWriteArgs {
+                reference: "code/demo".into(),
+                path: "references/a.md".into(),
+                file: Some(tmp.path().to_path_buf()),
+                stdin: false,
+            })),
+        });
+        assert!(is_write(&write));
+        let (name, body) = to_invoke(&write).expect("skill file write must forward");
+        assert_eq!(name, "skill_file_write");
+        assert_eq!(body["reference"], "code/demo");
+        assert_eq!(body["path"], "references/a.md");
+        assert_eq!(body["content"], "hello");
+
+        let remove = Command::Skill(SkillCommand {
+            action: SkillAction::File(FileCommand::Remove(FileReadArgs {
+                reference: "code/demo".into(),
+                path: "references/a.md".into(),
+            })),
+        });
+        assert!(is_write(&remove));
+        let (name, body) = to_invoke(&remove).expect("skill file remove must forward");
+        assert_eq!(name, "skill_file_remove");
+        assert_eq!(body["path"], "references/a.md");
     }
 }

@@ -253,7 +253,8 @@ fn pull_reports_deployment_and_instruction_failures_as_partial() {
     assert_eq!(code, 2, "{result}");
     assert_eq!(result["result"], "partial");
     assert_eq!(result["data"]["outcome"], "pulled");
-    assert_eq!(result["errors"].as_array().unwrap().len(), 2);
+    // 只有指令目录写出失败一项报错；被修改的受管技能副本已直接按库真值覆盖更新。
+    assert_eq!(result["errors"].as_array().unwrap().len(), 1, "{result}");
     assert!(
         result["errors"]
             .as_array()
@@ -267,7 +268,7 @@ fn pull_reports_deployment_and_instruction_failures_as_partial() {
     );
     assert_eq!(
         read(&env.b.home, ".codex/skills/alpha/SKILL.md").as_deref(),
-        Some("本地修改\n")
+        Some("v2\n")
     );
     assert!(
         result["data"]["message"]

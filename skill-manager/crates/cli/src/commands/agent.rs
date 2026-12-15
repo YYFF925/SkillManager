@@ -314,7 +314,6 @@ fn local_skills(ctx: &AppContext, raw_target: &str) -> Result<(CliResult, String
             view.name,
             match view.status {
                 "managed" => "已同步",
-                "paused_local_change" => "本地有变更",
                 _ => "仅本地",
             },
             view.path

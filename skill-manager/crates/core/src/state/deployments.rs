@@ -12,24 +12,21 @@ use crate::state::StateStore;
 /// 部署状态。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeploymentStatus {
-    /// 已部署且产物与基线一致。
+    /// 已部署且由 SkillManagerVault 作为唯一真值管理。
     Ok,
-    /// 受管副本被外部修改，暂停覆盖。
-    PausedLocalChange,
 }
 
 impl DeploymentStatus {
     pub fn as_str(self) -> &'static str {
         match self {
             DeploymentStatus::Ok => "ok",
-            DeploymentStatus::PausedLocalChange => "paused_local_change",
         }
     }
 
     pub fn parse(value: &str) -> Result<Self> {
         match value {
-            "ok" => Ok(DeploymentStatus::Ok),
-            "paused_local_change" => Ok(DeploymentStatus::PausedLocalChange),
+            // 兼容旧版遗留状态，升级后统一按正常受管状态处理。
+            "ok" | "paused_local_change" => Ok(DeploymentStatus::Ok),
             other => Err(CoreError::State(format!("未知部署状态：{other}"))),
         }
     }
@@ -193,17 +190,10 @@ mod tests {
             .unwrap();
         assert_eq!(loaded, record);
 
-        let mut paused = record.clone();
-        paused.status = DeploymentStatus::PausedLocalChange;
-        paused.deployed_hash = Some("d2".to_string());
-        store.upsert_deployment(&paused).unwrap();
+        // 旧版遗留的 paused_local_change 解析时兼容映射为 Ok。
         assert_eq!(
-            store
-                .deployment(Domain::Code, "alpha", "agent:codex")
-                .unwrap()
-                .unwrap()
-                .status,
-            DeploymentStatus::PausedLocalChange
+            DeploymentStatus::parse("paused_local_change").unwrap(),
+            DeploymentStatus::Ok
         );
         assert_eq!(store.deployments().unwrap().len(), 1);
 

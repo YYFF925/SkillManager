@@ -536,24 +536,7 @@ pub fn assemble_snapshot(runtime: &HostRuntime, view: &ViewRef) -> Result<Value,
                 })
             })
             .collect();
-        let paused: Vec<Value> = deployment_rows
-            .iter()
-            .filter(|row| {
-                matches!(
-                    row.status,
-                    skill_manager_core::state::DeploymentStatus::PausedLocalChange
-                )
-            })
-            .map(|row| {
-                json!({
-                    "ref": format!("{}/{}", row.domain, row.name),
-                    "target": row.target,
-                    "targetPath": row.target_path,
-                    "status": "paused_local_change",
-                    "reason": "受管副本被外部修改，覆盖已暂停",
-                })
-            })
-            .collect();
+        let paused: Vec<Value> = Vec::new();
         let checks = ctx.state().upstream_checks().unwrap_or_default();
         let pending_updates: Vec<Value> = checks
             .iter()

@@ -75,33 +75,9 @@ pub fn invoke(
     dispatch(runtime, command, &body)
 }
 
-fn destructive_action(command: &str, body: &Value) -> Option<DestructiveAction> {
+fn destructive_action(command: &str, _body: &Value) -> Option<DestructiveAction> {
     match command {
         "skill_delete" => Some(DestructiveAction::SkillDelete),
-        "deploy_sync"
-            if opt_bool(body, "overwriteLocal")
-                .ok()
-                .flatten()
-                .unwrap_or(false)
-                || opt_bool(body, "overwrite_local")
-                    .ok()
-                    .flatten()
-                    .unwrap_or(false) =>
-        {
-            Some(DestructiveAction::DeployOverwrite)
-        }
-        "deploy_undo"
-            if opt_bool(body, "discardLocalChanges")
-                .ok()
-                .flatten()
-                .unwrap_or(false)
-                || opt_bool(body, "discard_local_changes")
-                    .ok()
-                    .flatten()
-                    .unwrap_or(false) =>
-        {
-            Some(DestructiveAction::DeployOverwrite)
-        }
         _ => None,
     }
 }
@@ -514,6 +490,21 @@ fn dispatch(runtime: &HostRuntime, command: &str, body: &Value) -> Result<Value,
         )
         .map(|value| serde_json::to_value(value).unwrap_or(serde_json::Value::Null))
         .map_err(InvokeError::Failed),
+        "skill_file_write" => commands::skill::skill_file_write(
+            runtime,
+            req_string(body, "reference")?,
+            req_string(body, "path")?,
+            req_string(body, "content")?,
+        )
+        .map(|value| serde_json::to_value(value).unwrap_or(serde_json::Value::Null))
+        .map_err(InvokeError::Failed),
+        "skill_file_remove" => commands::skill::skill_file_remove(
+            runtime,
+            req_string(body, "reference")?,
+            req_string(body, "path")?,
+        )
+        .map(|value| serde_json::to_value(value).unwrap_or(serde_json::Value::Null))
+        .map_err(InvokeError::Failed),
         "skill_set" => commands::skill::skill_set(
             runtime,
             req_string(body, "reference")?,
@@ -893,6 +884,7 @@ fn opt_string_vec(body: &Value, key: &str) -> Result<Option<Vec<String>>, Invoke
     }
 }
 
+#[allow(dead_code)]
 fn req_json<T: DeserializeOwned>(body: &Value, key: &str) -> Result<T, InvokeError> {
     let value = field(body, key)
         .cloned()

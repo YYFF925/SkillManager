@@ -17,6 +17,8 @@ const ALLOWED: &[&str] = &[
     "skill_get",
     "skill_read",
     "skill_file_read",
+    "skill_file_write",
+    "skill_file_remove",
     "skill_set",
     "skill_delete",
     "skill_create",
@@ -262,6 +264,8 @@ pub fn normalize_args(command: &str, args: Value) -> Value {
         "skill_get"
             | "skill_read"
             | "skill_file_read"
+            | "skill_file_write"
+            | "skill_file_remove"
             | "skill_set"
             | "skill_create"
             | "skill_copy"
@@ -382,6 +386,23 @@ fn tool_input_schema(name: &str) -> Value {
                 "path": str_prop("技能目录内相对路径"),
             }),
         ),
+        "skill_file_write" => (
+            &["reference", "path", "content"],
+            json!({
+                "reference": str_prop("技能引用"),
+                "ref": str_prop("reference 的别名"),
+                "path": str_prop("技能目录内相对路径（禁止 .manager/、.git/ 与路径穿越）"),
+                "content": str_prop("完整文件内容（UTF-8 文本）"),
+            }),
+        ),
+        "skill_file_remove" => (
+            &["reference", "path"],
+            json!({
+                "reference": str_prop("技能引用"),
+                "ref": str_prop("reference 的别名"),
+                "path": str_prop("要删除的技能目录内相对路径（禁止删除 SKILL.md）"),
+            }),
+        ),
         "skill_delete" => (
             &["references"],
             json!({
@@ -408,7 +429,6 @@ fn tool_input_schema(name: &str) -> Value {
             json!({
                 "reference": str_prop("只同步这个技能"),
                 "target": str_prop("只同步这个目标"),
-                "overwrite_local": bool_prop("覆盖已改动的副本"),
             }),
         ),
         "deploy_undo" => (
@@ -417,7 +437,6 @@ fn tool_input_schema(name: &str) -> Value {
                 "target": str_prop("部署目标"),
                 "references": str_array("技能引用"),
                 "also_targets": str_array("同时撤销的目标"),
-                "discard_local_changes": bool_prop("丢弃本机改动"),
             }),
         ),
         "deploy_preset" | "deploy_undo_preset" => (
@@ -803,6 +822,8 @@ fn tool_description(name: &str) -> &'static str {
         "skill_get" => "读取一个技能的详情（含文件树与部署位置；正文请用 skill_read）",
         "skill_read" => "读取技能正文片段",
         "skill_file_read" => "读取技能目录内指定相对路径文件",
+        "skill_file_write" => "在技能目录内写入或新建普通文件（禁止写入 .manager/ 或 .git/；写后可调 deploy_sync/sync_push）",
+        "skill_file_remove" => "删除技能目录内多余辅助文件（幂等；禁止删除 SKILL.md 与 .manager/.git）",
         "skill_set" => {
             "修改技能中文注释、分类、标签或支持声明。完善中文注释必须用本工具的 comment 字段，禁止 bash/edit"
         }
@@ -842,9 +863,9 @@ fn tool_description(name: &str) -> &'static str {
         "skill_unskip" => "恢复技能的上游更新提醒",
         "skill_skipped" => "已跳过的上游版本",
         "deploy_to" => "普通部署，不逐步确认",
-        "deploy_sync" => "同步已有部署；overwrite_local 直接按库覆盖",
-        "deploy_undo" => "撤销部署；discard_local_changes 直接丢弃副本改动",
-        "deploy_status" => "本机部署记录；paused 只列出 paused_local_change",
+        "deploy_sync" => "同步已有部署（以库为唯一真值直接按库覆盖）",
+        "deploy_undo" => "撤销部署并移除本机受管副本",
+        "deploy_status" => "本机部署记录",
         "deploy_preset" => "按预设整体部署到目标",
         "deploy_undo_preset" => "撤销预设在目标的部署",
         "preset_list" => "列出预设摘要",
@@ -887,7 +908,7 @@ fn tool_description(name: &str) -> &'static str {
         "agent_reorder" => "调整本机 Agent 顺序",
         "agent_set_dir" => "设置本机 Agent 目录（skills / project-rel / instructions）",
         "agent_reset_dir" => "恢复本机 Agent 默认目录",
-        "agent_local_skills" => "某目标目录下的本机技能（含 paused_local_change）",
+        "agent_local_skills" => "某目标目录下的本机技能（受管/仅本地）",
         "agent_read_local" => "读取本机技能副本文件",
         "agent_delete_local" => "删除目标下的本机技能副本（不可恢复）",
         "shared_dir_get" => "共享 Agent 目录",
@@ -1009,6 +1030,8 @@ mod tests {
             "skill_preview",
             "skill_import",
             "skill_adopt",
+            "skill_file_write",
+            "skill_file_remove",
             "skill_create",
             "skill_copy",
             "skill_share",
@@ -1055,6 +1078,22 @@ mod tests {
                 .unwrap()
                 .contains(&json!("reference"))
         );
+        let file_write = listed
+            .iter()
+            .find(|item| item["name"] == "skill_file_write")
+            .unwrap();
+        assert_eq!(
+            file_write["inputSchema"]["required"],
+            json!(["reference", "path", "content"])
+        );
+        let file_remove = listed
+            .iter()
+            .find(|item| item["name"] == "skill_file_remove")
+            .unwrap();
+        assert_eq!(
+            file_remove["inputSchema"]["required"],
+            json!(["reference", "path"])
+        );
     }
 
     #[test]
@@ -1078,6 +1117,16 @@ mod tests {
     fn upstream_reference_aliases_are_normalized() {
         let out = normalize_args("skill_update", json!({ "ref": "code/demo" }));
         assert_eq!(out["reference"], "code/demo");
+        let file_write = normalize_args(
+            "skill_file_write",
+            json!({ "ref": "code/demo", "path": "SKILL.md", "content": "# Demo" }),
+        );
+        assert_eq!(file_write["reference"], "code/demo");
+        let file_remove = normalize_args(
+            "skill_file_remove",
+            json!({ "ref": "code/demo", "path": "references/old.md" }),
+        );
+        assert_eq!(file_remove["reference"], "code/demo");
         let tags = normalize_args(
             "skill_tag_add",
             json!({ "reference": "code/demo", "tags": ["a"] }),

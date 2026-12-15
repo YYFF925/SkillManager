@@ -139,7 +139,7 @@ fn delete_local_managed_uses_undo_rule_and_keeps_library() {
 }
 
 #[test]
-fn delete_local_managed_pauses_when_copy_changed_externally() {
+fn delete_local_managed_cleans_even_when_copy_changed_externally() {
     let env = TestEnv::new();
     seed(&env);
     env.cli_json(&["deploy", "to", "codex", "code/alpha"]);
@@ -147,11 +147,11 @@ fn delete_local_managed_pauses_when_copy_changed_externally() {
     std::fs::write(copy.join("SKILL.md"), "手改内容\n").unwrap();
 
     let (code, result) = env.cli_json_raw(&["agent", "delete-local", "codex", "alpha"]);
-    assert_eq!(code, 1, "外改副本应拒绝删除：{result}");
-    assert!(copy.join("SKILL.md").exists(), "外改副本必须保留");
+    assert_eq!(code, 0, "外改副本应按库真值直接清理：{result}");
+    assert!(!copy.exists(), "外改受管副本应被直接移除");
     assert!(env.path("code/alpha/SKILL.md").exists(), "库内技能不得受影响");
     let status = env.cli_json(&["deploy", "status"]);
-    assert_eq!(status["deployments"].as_array().unwrap().len(), 1);
+    assert!(status["deployments"].as_array().unwrap().is_empty());
 }
 
 #[test]

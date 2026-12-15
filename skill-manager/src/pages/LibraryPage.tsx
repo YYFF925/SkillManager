@@ -1337,7 +1337,7 @@ export function LibraryPage({
         return (
         <ConfirmDialog
           title="归档技能"
-          subtitle="归档会先从所有已安装的 Agent 卸载，再移出技能库；有本地变更的副本会中止归档。"
+          subtitle="归档会先从所有已安装的 Agent 卸载，再移出技能库。"
           message={`将归档 ${archiveTarget.length} 项：${archiveTarget.join("、")}。${hasShared ? "其中包含共享技能，将同时从编码库与龙虾库移除，并卸载编码与龙虾两域的受管部署。" : ""}还原后保留分类与标签，不自动重新部署。`}
           confirmLabel="归档"
           onCancel={() => setArchiveTarget(null)}
@@ -1351,7 +1351,7 @@ export function LibraryPage({
         return (
         <ConfirmDialog
           title="删除库内技能"
-          subtitle="删除会一并清理受管部署；有本地变更的副本先按暂停规则处理。"
+          subtitle="删除会一并清理对应的受管部署。"
           message={`将删除 ${deleteTarget.length} 项并清理其受管部署：${deleteTarget.join("、")}。${hasShared ? "其中包含共享技能，将同时从编码库与龙虾库移除，并清理两域的受管部署。" : ""}`}
           confirmLabel="删除"
           danger

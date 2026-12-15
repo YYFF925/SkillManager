@@ -99,7 +99,7 @@ skill task <ref>... [--requirement <text>]
 - `tag add/detach` 只增减目标标签（不替换）；`tag rename/remove` 两域统一治理，`remove` 只解除关联。
 - `category rename` 重命名一级分类目录，该分类下全部技能一并移动（`shared/` 下同名分类一并迁移）；目标分类已存在则拒绝。不改技能名。
 - `move` 必须给 `--category` 或 `--uncategorized` 之一；不改技能名。
-- `archive add` 先卸载该技能全部受管部署（`shared/` 涵盖两域），成功后才移到 `archive/<domain>/[<category>/]<name>/`；外改副本或卸载失败则不归档。`restore` 保留原分类与标签，不重新部署；目标或冲突域已有同名活技能则拒绝。`delete` 从归档永久删除。
+- `archive add` 先卸载该技能全部受管部署（`shared/` 涵盖两域），成功后才移到 `archive/<domain>/[<category>/]<name>/`；卸载失败则不归档。`restore` 保留原分类与标签，不重新部署；目标或冲突域已有同名活技能则拒绝。`delete` 从归档永久删除。
 - `translation set` / `overlay set` 必须给 `--file` 或 `--stdin` 之一，否则报错退出 1。
 - overlay 的 `--agent` / `--os` 省略即该维度通用（`_`）。
 - `task` 生成可复制的维护说明（含配套维护 Skill 库内路径与“按其规范执行”）；不改库、不部署、不上传。
@@ -136,7 +136,7 @@ skill skipped
 - `--to` / `--version` 缺省采用最近检查所得的具体远端提交；尚无检查结果会提示先检查。
 - `update-repo` 只处理两域该仓库**未采用、未跳过**的已有条目；新增只处理 `--include-new` 显式选定项。
 - `share` 将非共享技能（`code/<name>` / `lobster/<name>`）升级为 `shared/<name>`（保留分类与 `.manager/`，并原子迁移本机 SQLite 部署/Hermes 启用/上游检查记录；另一库已有同名技能则拒绝）。
-- `unshare` 将 `shared/<name>` 退回仅归属 `--to code` 或 `lobster`：先校验目标库无重名，再检查被放弃管理域的受管副本是否有外部修改（任一项冲突即整笔中止、不移动目录），然后清理被放弃域部署副本及 Hermes 启用记录并迁移目录与剩余本机记录。
+- `unshare` 将 `shared/<name>` 退回仅归属 `--to code` 或 `lobster`：先校验目标库无重名，然后直接清理被放弃管理域的受管部署副本及 Hermes 启用记录并迁移目录与剩余本机记录。
 - `copy` 仅用于 `code` 与 `lobster` 之间独立复制；不支持将 `shared` 作为来源或目标。
 - `adopt` 的目标为内置 Agent key 或 `shared`；管理域由目标所属域决定，共享目录进入编码库并接管原共享部署。批量不同资料用 `--metadata-file` 按技能名给各自资料。
 - 已知限制：`import` / `update-repo` 没有 `--tags` / `--comment` 参数，新增候选入库时标签与注释
@@ -147,18 +147,16 @@ skill skipped
 ```text
 deploy to <target> <ref>... [--also-target <target>...]
 deploy preset <domain> <preset-id> --to <target> [--also-target <target>...]
-deploy undo <target> <ref>... [--also-target <target>...] [--discard-local-changes]
+deploy undo <target> <ref>... [--also-target <target>...]
 deploy undo-preset <domain> <preset-id> --from <target> [--also-target <target>...]
-deploy sync [--ref <ref>] [--target <target>] [--overwrite-local]
-deploy status [--target <target>] [--paused]
+deploy sync [--ref <ref>] [--target <target>]
+deploy status [--target <target>]
 ```
 
 - `--also-target` 可重复；未给则只处理一个目标。
-- 遇受管副本外改：普通部署/同步暂停该项（`paused_local_change`），其余继续。
-  用户裁决后按库覆盖用 `sync --ref <ref> --target <target> --overwrite-local`；
-  确认丢弃待清理副本用 `undo ... --discard-local-changes`。
+- 受管部署始终以 `SkillManagerVault` 为唯一真值：普通 `deploy to` / `deploy sync` / `deploy undo` 直接覆盖或清理对应受管副本，不再因副本被外部修改而暂停。
+  （兼容参数 `--overwrite-local`、`--discard-local-changes`、`--paused` 已从帮助隐藏，不再推荐。）
 - `deploy sync --ref` 在技能不存在时失败；带 `--target` 却没有匹配记录时失败，不会空成功。仅 `--ref` 且技能存在但尚无部署记录时仍可空成功。
-- `skill delete --json` 的 `data` 含 `deleted`、`cleanup`、`paused`。
 - `deploy preset` 按当前成员**叠加**部署；`undo-preset` 按成员逐个撤销（缺失成员报告后其余继续），
   都不追踪来源预设或引用计数。
 

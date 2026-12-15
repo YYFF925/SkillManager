@@ -1,7 +1,7 @@
 /**
  * Agent 页面：本机目标的**跨目标部署清单**（「全部编码 Agents」/「全部龙虾 Agent」，FR-057），
  * 以及单个目标（内置 Agent 目录或共享目录）的本地技能列表与删除
- * （受管/仅本地/本地有变更）。
+ * （受管/仅本地）。
  *
  * Agent 检测、启停、排序与目录配置在设置页（FR-041），本页不再承担 Agent 管理。
  * 共享目录是本机部署目标，不是可登记的 Agent 或第二个管理库。
@@ -120,7 +120,7 @@ function LocalSkillsView({
   const [skills, setSkills] = useState<LocalSkillView[]>([]);
   const [records, setRecords] = useState<DeploymentStatusView[]>([]);
   const [skillsDir, setSkillsDir] = useState("");
-  const [filter, setFilter] = useState<"all" | "managed" | "local" | "changed">("all");
+  const [filter, setFilter] = useState<"all" | "managed" | "local">("all");
   const [query, setQuery] = useState("");
   const [layout, setLayout] = useState<"grid" | "list">("grid");
   const [multi, setMulti] = useState(false);
@@ -171,8 +171,7 @@ function LocalSkillsView({
     }
     if (filter === "all") return true;
     if (filter === "managed") return skill.managed;
-    if (filter === "local") return !skill.managed;
-    return skill.status === "paused_local_change";
+    return !skill.managed;
   });
   const managedCount = skills.filter((skill) => skill.managed).length;
   const unmanagedSelected = skills.filter((skill) => !skill.managed && selected.includes(skill.name));
@@ -266,7 +265,6 @@ function LocalSkillsView({
               { value: "all", label: "全部" },
               { value: "managed", label: "受管理" },
               { value: "local", label: "仅本地" },
-              { value: "changed", label: "有变更" },
             ]}
             value={filter}
             onChange={(value) => setFilter(value)}
@@ -359,18 +357,8 @@ function LocalSkillsView({
         <div className={layout === "grid" ? "grid grid-cols-3 gap-3" : "grid grid-cols-1 gap-3"}>
           {visible.map((skill) => {
             const isSelected = selected.includes(skill.name);
-            const statusText =
-              skill.status === "managed"
-                ? "已同步"
-                : skill.status === "paused_local_change"
-                  ? "本地有变更"
-                  : "仅本地";
-            const tone =
-              skill.status === "managed"
-                ? "green"
-                : skill.status === "paused_local_change"
-                  ? "amber"
-                  : "gray";
+            const statusText = skill.status === "managed" ? "已同步" : "仅本地";
+            const tone = skill.status === "managed" ? "green" : "gray";
             return (
               <article
                 key={skill.name}
@@ -482,7 +470,7 @@ function LocalSkillsView({
         <ConfirmDialog
           title="删除本机技能副本"
           subtitle="只影响该技能目录，不改变 SkillManagerVault 中的技能。"
-          message={`将删除 ${deleteTarget.length} 项：${deleteTarget.join("、")}。受管理项按撤销规则处理；有本地变更的副本会暂停并保留。`}
+          message={`将删除 ${deleteTarget.length} 项：${deleteTarget.join("、")}。受管理项按撤销规则直接清理本机副本。`}
           confirmLabel="删除"
           danger
           onCancel={() => setDeleteTarget(null)}
@@ -549,8 +537,8 @@ function LocalSkillsView({
   );
 }
 
-/** 部署清单筛选：全部 / 已部署（记录正常）/ 有变更（副本被外部修改而暂停）。 */
-type DeploymentFilter = "all" | "deployed" | "changed";
+/** 部署清单筛选：全部 / 已部署。 */
+type DeploymentFilter = "all" | "deployed";
 
 /**
  * 跨目标部署清单（FR-057）：「全部编码 Agents」/「全部龙虾 Agent」的页面内容。
@@ -615,9 +603,6 @@ function DeploymentList({
       if (filter === "deployed" && record.status !== "ok") {
         return false;
       }
-      if (filter === "changed" && record.status !== "paused_local_change") {
-        return false;
-      }
       if (q === "") {
         return true;
       }
@@ -660,7 +645,6 @@ function DeploymentList({
             options={[
               { value: "all", label: "全部" },
               { value: "deployed", label: "已部署" },
-              { value: "changed", label: "有变更" },
             ]}
             value={filter}
             onChange={(value) => setFilter(value)}
@@ -691,17 +675,13 @@ function DeploymentList({
         </p>
       ) : (
         <div className="grid grid-cols-3 gap-3">
-          {visible.map((record) => {
-            const paused = record.status === "paused_local_change";
-            return (
+          {visible.map((record) => (
               <article
                 key={`${record.skill}:${record.target}`}
                 className="rounded-xl border border-line bg-panel p-3.5 shadow-card"
               >
                 <div className="flex items-center gap-2.5">
-                  <span
-                    className={`size-2 shrink-0 rounded-full ${paused ? "bg-warn" : "bg-accent-light"}`}
-                  />
+                  <span className="size-2 shrink-0 rounded-full bg-accent-light" />
                   <h3
                     className="flex min-w-0 flex-1 items-baseline gap-1.5 text-[14px] font-semibold"
                     title={record.skill}
@@ -716,9 +696,7 @@ function DeploymentList({
                       </Badge>
                     )}
                   </h3>
-                  <Badge tone={paused ? "amber" : "green"}>
-                    {paused ? "本地有变更" : "已同步"}
-                  </Badge>
+                  <Badge tone="green">已同步</Badge>
                 </div>
                 <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-faint">
                   <span>目标：{deploymentTargetName(record.target, agents)}</span>
@@ -741,8 +719,7 @@ function DeploymentList({
                     agents={agents} records={records} onChange={async () => setRecords(await deployStatus())} onError={setError} />
                 </div>
               </article>
-            );
-          })}
+          ))}
         </div>
       )}
 

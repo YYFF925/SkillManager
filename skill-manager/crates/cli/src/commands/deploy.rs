@@ -83,8 +83,8 @@ pub struct DeployUndoArgs {
     pub references: Vec<String>,
     #[arg(long = "also-target", value_name = "target")]
     pub also_target: Vec<String>,
-    /// 确认丢弃已被外部修改的待清理副本。
-    #[arg(long = "discard-local-changes")]
+    /// 兼容旧参数的保留开关（默认即直接移除副本，不再暂停）。
+    #[arg(long = "discard-local-changes", hide = true)]
     pub discard_local_changes: bool,
 }
 
@@ -96,8 +96,8 @@ pub struct DeploySyncArgs {
     /// 收窄到单个目标。
     #[arg(long = "target", value_name = "target")]
     pub target: Option<String>,
-    /// 用户裁决后显式按库覆盖被外部修改的副本。
-    #[arg(long = "overwrite-local")]
+    /// 兼容旧参数的保留开关（默认即按库直接覆盖，不再暂停）。
+    #[arg(long = "overwrite-local", hide = true)]
     pub overwrite_local: bool,
 }
 
@@ -105,8 +105,8 @@ pub struct DeploySyncArgs {
 pub struct DeployStatusArgs {
     #[arg(long = "target", value_name = "target")]
     pub target: Option<String>,
-    /// 只列出被外部修改而暂停的项。
-    #[arg(long = "paused")]
+    /// 兼容旧参数的保留开关（已无暂停状态，恒返回空列表）。
+    #[arg(long = "paused", hide = true)]
     pub paused: bool,
 }
 
@@ -293,17 +293,11 @@ pub fn delete_skills(ctx: &AppContext, references: &[SkillRef]) -> Result<(CliRe
         "paused": outcome.paused,
     });
 
-    let mut human = format!(
+    let human = format!(
         "已删除库内技能 {} 项，清理副本 {} 项",
         outcome.deleted.len(),
         outcome.removed.len()
     );
-    if !outcome.paused.is_empty() {
-        human.push_str(&format!(
-            "；{} 项副本清理暂停（已保留定位记录）",
-            outcome.paused.len()
-        ));
-    }
 
     let result = if errors.is_empty() {
         CliResult::success(data)

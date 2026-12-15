@@ -49,7 +49,7 @@ pub struct SetAutoCheckArgs {
 
 #[derive(Args, Debug)]
 pub struct SetGitAutoPushArgs {
-    #[arg(value_name = "enabled")]
+    #[arg(value_name = "enabled", action = clap::ArgAction::Set)]
     pub enabled: bool,
 }
 

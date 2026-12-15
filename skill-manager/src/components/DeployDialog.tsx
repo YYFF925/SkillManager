@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { Copy } from "lucide-react";
 import {
   deployStatus, deployTo, deployUndo, getSkill,
   type AgentView, type DeployReportView, type Domain,
@@ -34,7 +33,6 @@ export function DeployDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<DeployReportView | null>(null);
-  const [copyMessage, setCopyMessage] = useState<string | null>(null);
   useEffect(() => {
     let cancelled = false;
     Promise.all([deployStatus(), Promise.all(references.map((ref) => getSkill(ref)))]).then(([records, skills]) => {
@@ -67,7 +65,6 @@ export function DeployDialog({
   async function save() {
     setBusy(true);
     setError(null);
-    setCopyMessage(null);
     const result: DeployReportView = { items: [], errors: [] };
     const next = new Set(baseline);
     for (const option of options) {
@@ -165,22 +162,6 @@ export function DeployDialog({
             ))}
           </Notice>
         )}
-        {report?.errors.some((item) => item.message.includes("暂停")) && (
-          <div>
-            <Button compact onClick={() => {
-              const text = report.errors.map((item) =>
-                `${item.skill ?? ""} → ${item.target ?? ""}\n${item.path ?? ""}\n${item.message}`,
-              ).join("\n\n");
-              void navigator.clipboard.writeText(text)
-                .then(() => setCopyMessage("已复制定位信息。"))
-                .catch((err) => setCopyMessage(`复制失败：${String(err)}`));
-            }}>
-              <Copy className="size-3.5" strokeWidth={1.75} />
-              复制定位信息
-            </Button>
-          </div>
-        )}
-        {copyMessage && <Notice>{copyMessage}</Notice>}
       </div>
     </Dialog>
   );

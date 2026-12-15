@@ -54,7 +54,7 @@ export function planDialogCopy(plan: HostPlan): { title: string; subtitle: strin
   if (plan.action === "skill.delete") {
     return {
       title: "确认删除技能",
-      subtitle: "删除会一并清理受管部署；有本地变更的副本先按暂停规则处理。确认前不会改库。",
+      subtitle: "删除会一并清理对应的受管部署；确认前不会改库。",
       message: items.length ? `将删除 ${items.length} 项：${listed}。` : listed,
     };
   }

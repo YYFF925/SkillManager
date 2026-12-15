@@ -142,6 +142,23 @@ pub struct SkillFileView {
     pub text: Option<String>,
 }
 
+/// 技能目录内一项文件的写入结果。
+#[derive(Clone, Debug, Serialize)]
+pub struct SkillFileWriteView {
+    pub skill: String,
+    pub path: String,
+    pub size: u64,
+    pub written: bool,
+}
+
+/// 技能目录内一项文件的删除结果。
+#[derive(Clone, Debug, Serialize)]
+pub struct SkillFileRemoveView {
+    pub skill: String,
+    pub path: String,
+    pub removed: bool,
+}
+
 /// 覆盖层一项。
 #[derive(Clone, Debug, Serialize)]
 pub struct OverlayEntryView {
@@ -424,6 +441,44 @@ pub fn skill_file_read(
         binary,
         size,
         text,
+    })
+}
+
+/// 写入或创建技能目录内的普通文件（供内置管理 Agent 或显式维护使用）。
+pub fn skill_file_write(
+    runtime: &HostRuntime,
+    reference: String,
+    path: String,
+    content: String,
+) -> Result<SkillFileWriteView, String> {
+    let ctx = runtime.get()?;
+    let root = root_of(&ctx)?;
+    let reference = parse_ref(&reference)?;
+    let (_, size) = manage::write_skill_file(&root, &reference, &path, content.as_bytes())
+        .map_err(|err| err.to_string())?;
+    Ok(SkillFileWriteView {
+        skill: reference.to_string(),
+        path,
+        size,
+        written: true,
+    })
+}
+
+/// 删除技能目录内的普通文件（幂等；禁止删除入口文件 `SKILL.md`）。
+pub fn skill_file_remove(
+    runtime: &HostRuntime,
+    reference: String,
+    path: String,
+) -> Result<SkillFileRemoveView, String> {
+    let ctx = runtime.get()?;
+    let root = root_of(&ctx)?;
+    let reference = parse_ref(&reference)?;
+    let removed =
+        manage::remove_skill_file(&root, &reference, &path).map_err(|err| err.to_string())?;
+    Ok(SkillFileRemoveView {
+        skill: reference.to_string(),
+        path,
+        removed,
     })
 }
 
