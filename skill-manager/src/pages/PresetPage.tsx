@@ -678,14 +678,6 @@ export function PresetPage({
                               （{skill.comment}）
                             </span>
                           )}
-                          {skill.domain === "shared" && (
-                            <Badge
-                              tone="blue"
-                              title="两库共享（唯一真值，同时出现在技能库与龙虾技能库）"
-                            >
-                              共享
-                            </Badge>
-                          )}
                         </h3>
                         <MemberToggle
                           enabled={isMember}
@@ -712,7 +704,15 @@ export function PresetPage({
                           )}
                         </div>
                       </div>
-                      <div className="mt-auto flex items-center border-t border-line-faint px-3.5 py-2">
+                      <div className="mt-auto flex min-h-[43px] flex-wrap items-center gap-2.5 border-t border-line-faint px-3.5 py-2">
+                        {skill.domain === "shared" && (
+                          <span
+                            title="两库共享（唯一真值，同时出现在技能库与龙虾技能库）"
+                            className="pill-shared inline-flex shrink-0 items-center whitespace-nowrap rounded-full border px-2 text-[11px] leading-[18px] font-medium"
+                          >
+                            共享
+                          </span>
+                        )}
                         <QuickDeploy deploymentBlocks={skill.deployment_blocks} reference={reference} domain={domain} agents={agents} records={records}
                           onChange={async () => setRecords(await deployStatus())} onError={setError} />
                       </div>

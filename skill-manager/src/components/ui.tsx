@@ -133,7 +133,7 @@ export function Badge({
   return (
     <span
       title={title}
-      className={`badge-tone-${tone} inline-flex items-center gap-1 rounded-full px-2 text-[12px] leading-5`}
+      className={`badge-tone-${tone} inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 text-[12px] leading-5`}
     >
       {children}
     </span>

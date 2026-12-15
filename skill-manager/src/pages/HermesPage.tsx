@@ -804,14 +804,6 @@ export function HermesPage({
                         （{skill.comment}）
                       </span>
                     )}
-                    {skill.domain === "shared" && (
-                      <Badge
-                        tone="blue"
-                        title="两库共享（唯一真值，同时出现在技能库与龙虾技能库）"
-                      >
-                        共享
-                      </Badge>
-                    )}
                   </h3>
                   <Toggle
                     enabled={skill.enabled}
@@ -878,6 +870,14 @@ export function HermesPage({
                     <FolderTree className="size-3 shrink-0" strokeWidth={1.75} />
                     <span className="truncate">{skill.category ?? "未分类"}</span>
                   </span>
+                  {skill.domain === "shared" && (
+                    <span
+                      title="两库共享（唯一真值，同时出现在技能库与龙虾技能库）"
+                      className="pill-shared inline-flex shrink-0 items-center whitespace-nowrap rounded-full border px-2 text-[11px] leading-[18px] font-medium"
+                    >
+                      共享
+                    </span>
+                  )}
                   <span className="ml-auto text-[12px] text-muted">
                     {skill.enabled ? "已启用" : "未启用"}
                   </span>

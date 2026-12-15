@@ -149,6 +149,8 @@ textarea:focus-visible {
   .badge-tone-gray { background: var(--c-bg-subtle); color: var(--c-muted); }
   .badge-tone-amber { background: #fff1df; color: #ca6500; }
   .badge-tone-blue { background: #edf3ff; color: #487df2; }
+  .pill-shared { border-color: #c9dcff; background: #edf3ff; color: #487df2; }
+  .dark .pill-shared { border-color: #2f4b7a; background: #1e3252; color: #7aa8ff; }
 
   /* 说明性提示框（原型 .manager-notice）。 */
   .notice {

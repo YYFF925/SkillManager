@@ -975,14 +975,6 @@ export function LibraryPage({
                         （{skill.comment}）
                       </span>
                     )}
-                    {skill.domain === "shared" && (
-                      <Badge
-                        tone="blue"
-                        title="两库共享（唯一真值，同时出现在技能库与龙虾技能库）"
-                      >
-                        共享
-                      </Badge>
-                    )}
                   </h3>
                   <button
                     type="button"
@@ -1055,6 +1047,14 @@ export function LibraryPage({
                     )}
                     <span className="truncate">{sourceLabel(skill)}</span>
                   </span>
+                  {skill.domain === "shared" && (
+                    <span
+                      title="两库共享（唯一真值，同时出现在技能库与龙虾技能库）"
+                      className="pill-shared inline-flex shrink-0 items-center whitespace-nowrap rounded-full border px-2 text-[11px] leading-[18px] font-medium"
+                    >
+                      共享
+                    </span>
+                  )}
                   {skill.presets.map((preset) => (
                     <span
                       key={preset.id}

@@ -328,7 +328,10 @@ it("renders blue 共享 badge, filters deployments by current library domain, an
 
   render(<LibraryPage domain="code" os="macos" agents={agents} reloadToken={0} onCount={vi.fn()} />);
 
-  expect(await screen.findByText("共享")).toBeTruthy();
+  const sharedPill = await screen.findByText("共享");
+  expect(sharedPill.className).toContain("pill-shared");
+  expect(sharedPill.closest("h3")).toBeNull();
+  expect(sharedPill.parentElement?.textContent).toContain("自建");
 
   // 指定部署目标只包含属于编码库的 codex，不混入龙虾域 hermes。
   fireEvent.click(screen.getByRole("button", { name: "指定部署目标" }));
