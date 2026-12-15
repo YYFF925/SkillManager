@@ -6,13 +6,15 @@
 use std::collections::{BTreeMap, HashMap};
 
 use serde::Serialize;
+use skill_manager_core::deploy::{DeployItemView, DeploymentService};
 use skill_manager_core::domain::{Domain, SkillRef};
 use skill_manager_core::manager::SupportDecl;
 use skill_manager_core::sync::GitProgress;
 use skill_manager_core::upstream::UpstreamService;
 use skill_manager_core::vault::acquire::CategoryChoice;
 use skill_manager_core::vault::adopt::AdoptMeta;
-use skill_manager_core::vault::{copy_skill, create_skill};
+use skill_manager_core::vault::index::SkillSummary;
+use skill_manager_core::vault::{copy_skill, create_skill, promote_to_shared};
 
 use crate::HostRuntime;
 
@@ -269,10 +271,58 @@ pub fn skill_copy(
     summary_of(&root, &target)
 }
 
+/// 取消共享结果。
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct SkillUnshareView {
+    pub skill: SkillSummary,
+    pub cleanup: Vec<DeployItemView>,
+}
+
+/// 升级为共享技能（`shared/`）。
+pub fn skill_share(
+    runtime: &HostRuntime,
+    reference: String,
+) -> Result<SkillSummary, String> {
+    let ctx = runtime.get()?;
+    let root = ctx
+        .vault()
+        .map(|vault| vault.root().to_path_buf())
+        .map_err(|err| err.to_string())?;
+    let reference = SkillRef::parse(&reference).map_err(|err| err.to_string())?;
+    let target = promote_to_shared(&root, ctx.state(), &reference).map_err(|err| err.to_string())?;
+    summary_of(&root, &target)
+}
+
+/// 取消共享，转为仅归属 `to`（`code` 或 `lobster`）并清理另一端已部署副本。
+pub fn skill_unshare(
+    runtime: &HostRuntime,
+    reference: String,
+    to: String,
+) -> Result<SkillUnshareView, String> {
+    let ctx = runtime.get()?;
+    let root = ctx
+        .vault()
+        .map(|vault| vault.root().to_path_buf())
+        .map_err(|err| err.to_string())?;
+    let resolver = ctx.target_resolver().map_err(|err| err.to_string())?;
+    let reference = SkillRef::parse(&reference).map_err(|err| err.to_string())?;
+    let to = to.parse::<Domain>().map_err(|err| err.to_string())?;
+    let service = DeploymentService::new(root.clone(), &resolver, ctx.state());
+    let outcome = service
+        .unshare_skill(&reference, to)
+        .map_err(|err| err.to_string())?;
+    let target_ref = SkillRef::parse(&outcome.skill).map_err(|err| err.to_string())?;
+    let skill = summary_of(&root, &target_ref)?;
+    Ok(SkillUnshareView {
+        skill,
+        cleanup: outcome.cleanup,
+    })
+}
+
 fn summary_of(
     root: &std::path::Path,
     reference: &SkillRef,
-) -> Result<skill_manager_core::vault::index::SkillSummary, String> {
+) -> Result<SkillSummary, String> {
     let index = skill_manager_core::vault::SkillIndex::build(root).map_err(|err| err.to_string())?;
     index
         .get(reference)

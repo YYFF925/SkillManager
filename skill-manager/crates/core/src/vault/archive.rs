@@ -112,13 +112,7 @@ pub fn move_to_archive(
 /// 从归档还原到正常库，保留原分类；不部署。
 pub fn restore_from_archive(root: &Path, reference: &SkillRef) -> Result<ArchivedSkill> {
     let archived = find_archived(root, reference)?;
-    let live = crate::vault::index::SkillIndex::build(root)?;
-    if live.get(reference).is_some() {
-        return Err(CoreError::DuplicateSkill {
-            domain: reference.domain.to_string(),
-            name: reference.name.clone(),
-        });
-    }
+    crate::vault::manage::ensure_unique_name(root, reference.domain, &reference.name, None)?;
     let target = reference.dir_in(root, archived.category.as_deref());
     if target.exists() {
         return Err(CoreError::other(format!(

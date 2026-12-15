@@ -13,7 +13,7 @@ import {
   deployUndo,
   type AgentView,
   type DeploymentStatusView,
-  type Domain,
+  type SkillDomain,
 } from "../services/client";
 import { type TargetOption, normalizeTarget, SHARED_TARGET, targetLabel, targetOptions } from "../lib/targets";
 import { AgentIcon } from "./QuickDeploy";
@@ -22,7 +22,7 @@ import { Badge, Button, Notice } from "./ui";
 
 export interface DeploymentStatusProps {
   skill: string;
-  domain: Domain;
+  domain: SkillDomain;
   /** 本机全部部署记录；组件内部按技能筛选。 */
   records: DeploymentStatusView[];
   agents: AgentView[];
@@ -52,12 +52,18 @@ export function DeploymentStatus({
   // 记录里的目标是 `agent:<key>`，目标选项与 chips 用裸 key；统一后匹配。
   const byTarget = new Map(mine.map((record) => [normalizeTarget(record.target), record]));
   const options: TargetOption[] =
-    domain === "code"
+    domain === "shared"
       ? [
           { value: SHARED_TARGET, label: "共享目录", icon: null, invertInDark: false },
-          ...targetOptions(domain, agents),
+          ...targetOptions("code", agents),
+          ...targetOptions("lobster", agents),
         ]
-      : targetOptions(domain, agents);
+      : domain === "code"
+        ? [
+            { value: SHARED_TARGET, label: "共享目录", icon: null, invertInDark: false },
+            ...targetOptions("code", agents),
+          ]
+        : targetOptions("lobster", agents);
 
   // 显示本机检测到的目标与已有部署的目标（去重、保持目录顺序）。
   const shown: TargetOption[] = [];

@@ -21,6 +21,8 @@ const ALLOWED: &[&str] = &[
     "skill_delete",
     "skill_create",
     "skill_copy",
+    "skill_share",
+    "skill_unshare",
     "skill_task",
     // 标签与分类
     "skill_tag_add",
@@ -263,6 +265,8 @@ pub fn normalize_args(command: &str, args: Value) -> Value {
             | "skill_set"
             | "skill_create"
             | "skill_copy"
+            | "skill_share"
+            | "skill_unshare"
             | "skill_move"
             | "skill_update"
             | "skill_skip"
@@ -440,6 +444,19 @@ fn tool_input_schema(name: &str) -> Value {
                 "reference": str_prop("源技能引用"),
                 "to": str_prop("目标管理域"),
                 "category": str_prop("分类"),
+            }),
+        ),
+        "skill_share" => (
+            &["reference"],
+            json!({
+                "reference": str_prop("要升级为共享的技能引用（code/<name> 或 lobster/<name>）"),
+            }),
+        ),
+        "skill_unshare" => (
+            &["reference", "to"],
+            json!({
+                "reference": str_prop("共享技能引用（shared/<name>）"),
+                "to": str_prop("保留的所属库（code 或 lobster）"),
             }),
         ),
         "skill_tag_add" | "skill_tag_detach" => (
@@ -792,6 +809,8 @@ fn tool_description(name: &str) -> &'static str {
         "skill_delete" => "删除技能（直接执行，不经图形界面确认）",
         "skill_create" => "创建自建技能骨架",
         "skill_copy" => "把技能复制到另一管理域",
+        "skill_share" => "将单域技能升级为两库共享技能（shared/）",
+        "skill_unshare" => "取消共享，将共享技能转为仅归属编码库或龙虾库并清理另一端部署",
         "skill_task" => "生成技能维护任务说明（不改库）",
         "skill_tag_add" => "给技能加标签（可批量）",
         "skill_tag_detach" => "移除技能标签（可批量）",
@@ -992,6 +1011,8 @@ mod tests {
             "skill_adopt",
             "skill_create",
             "skill_copy",
+            "skill_share",
+            "skill_unshare",
             "skill_tag_add",
             "skill_move",
             "skill_archive",

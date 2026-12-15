@@ -99,6 +99,10 @@ export interface SkillDetailProps {
   onOpenMove: (skill: SkillSummary) => void;
   /** 打开部署弹窗。 */
   onDeploy: (reference: string) => void;
+  /** 升级为共享。 */
+  onShare?: (skill: SkillSummary) => void;
+  /** 取消共享。 */
+  onUnshare?: (skill: SkillSummary) => void;
   /** 删除库内技能并清理受管部署。 */
   onDelete: (reference: string) => void;
   /** 归档技能：卸载全部受管部署后移出正常列表。 */
@@ -119,6 +123,8 @@ export function SkillDetail({
   onClose,
   onNotice,
   onOpenMove,
+  onShare,
+  onUnshare,
   onDeploy,
   onDelete,
   onArchive,
@@ -179,6 +185,14 @@ export function SkillDetail({
       title={
         <>
           <span className="truncate">{reference}</span>
+          {skill?.domain === "shared" && (
+            <Badge
+              tone="blue"
+              title="两库共享（唯一真值，同时出现在技能库与龙虾技能库）"
+            >
+              共享
+            </Badge>
+          )}
           {skill?.comment && <Badge tone="gray">{skill.comment}</Badge>}
         </>
       }
@@ -300,6 +314,8 @@ export function SkillDetail({
           agents={agents}
           tagCandidates={tagCandidates}
           onOpenMove={onOpenMove}
+          onShare={onShare}
+          onUnshare={onUnshare}
           onSaved={(message) => {
             onNotice(message);
             // 注释/支持声明等影响合成结果：保存后刷新本机已有部署（deploy sync）。

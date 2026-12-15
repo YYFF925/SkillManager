@@ -379,17 +379,12 @@ impl<'a> HermesService<'a> {
             if is_our_link(&path, &default_dir.join(&name)) {
                 continue;
             }
-            let entry = library.and_then(|index| {
-                index.get(&SkillRef {
-                    domain: Domain::Lobster,
-                    name: name.clone(),
-                })
-            });
+            let entry = library.and_then(|index| index.get_in_view(Domain::Lobster, &name));
             let enabled = !disabled.contains(&name);
             let in_library = entry.is_some();
             let view = base_view(
                 name.clone(),
-                Domain::Lobster,
+                entry.map(|e| e.domain).unwrap_or(Domain::Lobster),
                 entry,
                 Some(path.display().to_string()),
                 false,
@@ -451,15 +446,12 @@ impl<'a> HermesService<'a> {
         enabled: bool,
     ) -> Result<HermesItem> {
         validate_skill_name(name)?;
-        let reference = SkillRef {
-            domain: Domain::Lobster,
-            name: name.to_string(),
-        };
-        let entry = library.get(&reference).ok_or_else(|| {
+        let entry = library.get_in_view(Domain::Lobster, name).ok_or_else(|| {
             CoreError::other(format!(
-                "技能不在龙虾库：{reference}（档案共用库内技能内容）"
+                "技能不在龙虾库：lobster/{name}（档案共用库内技能内容）"
             ))
         })?;
+        let reference = entry.reference();
         if let Some(reason) = &entry.manager_error {
             return Err(CoreError::other(format!(
                 "管理资料读取失败，拒绝变更启用：{reason}"
@@ -475,7 +467,7 @@ impl<'a> HermesService<'a> {
         let admission = policy::support_admission(entry, &Target::HermesDefault, current_os());
         let existing = self
             .state
-            .hermes_enabled(&info.name, Domain::Lobster, name)?;
+            .hermes_enabled(&info.name, entry.domain, name)?;
         let link = info.skills_dir.join(name);
 
         if enabled {
@@ -527,7 +519,7 @@ impl<'a> HermesService<'a> {
                 }
             }
             self.state
-                .set_hermes_enable(&info.name, Domain::Lobster, name)?;
+                .set_hermes_enable(&info.name, entry.domain, name)?;
             return Ok(HermesItem {
                 name: name.to_string(),
                 ok: true,
@@ -538,7 +530,7 @@ impl<'a> HermesService<'a> {
 
         uninstall_profile_skill(&link, &copy, existing)?;
         self.state
-            .remove_hermes_enable(&info.name, Domain::Lobster, name)?;
+            .remove_hermes_enable(&info.name, entry.domain, name)?;
         Ok(HermesItem {
             name: name.to_string(),
             ok: true,
@@ -574,6 +566,7 @@ impl<'a> HermesService<'a> {
         let mut items = Vec::new();
 
         if enabled {
+            let library = SkillIndex::build(vault_root)?;
             let pool = installed_hermes_skills(self.state);
             let to_install: Vec<SkillRef> = names
                 .iter()
@@ -581,9 +574,14 @@ impl<'a> HermesService<'a> {
                     !(default_dir.join(name).is_dir()
                         && pool.iter().any(|r| names_equal(&r.name, name)))
                 })
-                .map(|name| SkillRef {
-                    domain: Domain::Lobster,
-                    name: name.clone(),
+                .map(|name| {
+                    library
+                        .get_in_view(Domain::Lobster, name)
+                        .map(|entry| entry.reference())
+                        .unwrap_or_else(|| SkillRef {
+                            domain: Domain::Lobster,
+                            name: name.clone(),
+                        })
                 })
                 .collect();
 
@@ -600,7 +598,8 @@ impl<'a> HermesService<'a> {
                 for failure in report.failures {
                     if let Some(skill) = failure.skill {
                         let key = skill
-                            .strip_prefix("lobster/")
+                            .split_once('/')
+                            .map(|(_, name)| name)
                             .unwrap_or(&skill)
                             .to_lowercase();
                         deploy_failures.insert(key, failure.message);
@@ -608,7 +607,6 @@ impl<'a> HermesService<'a> {
                 }
             }
 
-            let library = SkillIndex::build(vault_root)?;
             let disabled = read_disabled(&info.home);
             for name in &names {
                 if let Some(msg) = deploy_failures.get(&name.to_lowercase()) {
@@ -638,19 +636,21 @@ impl<'a> HermesService<'a> {
             let library = SkillIndex::build(vault_root)?;
             let disabled = read_disabled(&info.home);
             for name in &names {
-                let in_state = self
+                let in_lobster = self
                     .state
                     .hermes_enabled(&info.name, Domain::Lobster, name)?;
+                let in_shared = self
+                    .state
+                    .hermes_enabled(&info.name, Domain::Shared, name)?;
+                let in_state = in_lobster || in_shared;
                 let link = info.skills_dir.join(name);
                 let state = link_state(&link);
                 if !in_state && matches!(state, LinkState::Missing) {
                     continue;
                 }
-                let reference = SkillRef {
-                    domain: Domain::Lobster,
-                    name: name.clone(),
-                };
-                let item = if library.get(&reference).is_some() && default_dir.join(name).is_dir() {
+                let item = if library.get_in_view(Domain::Lobster, name).is_some()
+                    && default_dir.join(name).is_dir()
+                {
                     match self.set_one(&info, &library, &disabled, &default_dir, name, false) {
                         Ok(item) => item,
                         Err(err) => HermesItem {
@@ -663,8 +663,14 @@ impl<'a> HermesService<'a> {
                 } else {
                     match uninstall_profile_skill(&link, &default_dir.join(name), in_state) {
                         Ok(()) => {
-                            self.state
-                                .remove_hermes_enable(&info.name, Domain::Lobster, name)?;
+                            if in_lobster {
+                                self.state
+                                    .remove_hermes_enable(&info.name, Domain::Lobster, name)?;
+                            }
+                            if in_shared {
+                                self.state
+                                    .remove_hermes_enable(&info.name, Domain::Shared, name)?;
+                            }
                             HermesItem {
                                 name: name.clone(),
                                 ok: true,
@@ -750,7 +756,15 @@ pub fn refresh_named_profile_copies(
     if !source.is_dir() {
         return Ok(notes);
     }
-    for profile in state.hermes_profiles_enabling(Domain::Lobster, name)? {
+    let mut profiles = Vec::new();
+    for domain in [Domain::Lobster, Domain::Shared] {
+        for profile in state.hermes_profiles_enabling(domain, name)? {
+            if !profiles.contains(&profile) {
+                profiles.push(profile);
+            }
+        }
+    }
+    for profile in profiles {
         let Ok(info) = resolve_profile(hermes_root, &profile) else {
             continue;
         };
@@ -792,22 +806,24 @@ pub fn remove_named_profile_copies(
     name: &str,
 ) -> Result<()> {
     let copy = hermes_root.join("skills").join(name);
-    for profile in state.hermes_profiles_enabling(Domain::Lobster, name)? {
-        let Ok(info) = resolve_profile(hermes_root, &profile) else {
-            let _ = state.remove_hermes_enable(&profile, Domain::Lobster, name)?;
-            continue;
-        };
-        if info.is_default() {
-            continue;
+    for domain in [Domain::Lobster, Domain::Shared] {
+        for profile in state.hermes_profiles_enabling(domain, name)? {
+            let Ok(info) = resolve_profile(hermes_root, &profile) else {
+                let _ = state.remove_hermes_enable(&profile, domain, name)?;
+                continue;
+            };
+            if info.is_default() {
+                continue;
+            }
+            let dest = info.skills_dir.join(name);
+            uninstall_profile_skill(&dest, &copy, true)?;
+            state.remove_hermes_enable(&profile, domain, name)?;
         }
-        let dest = info.skills_dir.join(name);
-        uninstall_profile_skill(&dest, &copy, true)?;
-        state.remove_hermes_enable(&profile, Domain::Lobster, name)?;
     }
     Ok(())
 }
 
-/// 各档案共用的候选池：已从龙虾库安装进 Hermes 的技能。
+/// 各档案共用的候选池：已从龙虾库或共享域安装进 Hermes 的技能。
 fn installed_hermes_skills(state: &StateStore) -> Vec<SkillRef> {
     let mut references = Vec::new();
     let mut seen: Vec<String> = Vec::new();
@@ -815,7 +831,7 @@ fn installed_hermes_skills(state: &StateStore) -> Vec<SkillRef> {
         return references;
     };
     for record in records {
-        if record.domain != Domain::Lobster || !is_hermes_install(&record.target) {
+        if !record.domain.visible_in(Domain::Lobster) || !is_hermes_install(&record.target) {
             continue;
         }
         let reference = record.reference();

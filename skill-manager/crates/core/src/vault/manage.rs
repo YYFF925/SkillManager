@@ -55,28 +55,38 @@ pub fn locate(root: &Path, reference: &SkillRef) -> Result<PathBuf> {
         .ok_or_else(|| not_found(reference))
 }
 
-/// 同域同名校验（大小写不敏感）；`ignore` 用于忽略技能自身（原地改写）。
+/// 同域及共享域同名校验（大小写不敏感）；`ignore` 用于忽略技能自身（原地改写/升级）。
 ///
-/// 供创建、入库、收编、复制与移动复用（FR-004）：同域阻止，跨域允许。
+/// 规则：
+/// - `Code` 与 `Lobster` 允许同名各自独立存在；
+/// - `Shared` 不能与 `Code`、`Lobster` 或 `Shared` 中已有技能重名；
+/// - 往 `Code` 或 `Lobster` 写入时，也不能与 `Shared` 中已有技能重名。
 pub fn ensure_unique_name(
     root: &Path,
     domain: Domain,
     name: &str,
     ignore: Option<&Path>,
 ) -> Result<()> {
-    for scanned in scan::scan_domain(root, domain)? {
-        if !names_equal(&scanned.name, name) {
-            continue;
-        }
-        if let Some(ignore) = ignore {
-            if same_path(&scanned.dir, ignore) {
+    let check_domains: &[Domain] = match domain {
+        Domain::Code => &[Domain::Code, Domain::Shared],
+        Domain::Lobster => &[Domain::Lobster, Domain::Shared],
+        Domain::Shared => &[Domain::Code, Domain::Lobster, Domain::Shared],
+    };
+    for &check_domain in check_domains {
+        for scanned in scan::scan_domain(root, check_domain)? {
+            if !names_equal(&scanned.name, name) {
                 continue;
             }
+            if let Some(ignore) = ignore {
+                if same_path(&scanned.dir, ignore) {
+                    continue;
+                }
+            }
+            return Err(CoreError::DuplicateSkill {
+                domain: check_domain.to_string(),
+                name: name.to_string(),
+            });
         }
-        return Err(CoreError::DuplicateSkill {
-            domain: domain.to_string(),
-            name: name.to_string(),
-        });
     }
     Ok(())
 }
@@ -120,7 +130,7 @@ pub fn move_to_category(
 
 /// 重命名一级分类目录：该分类下全部技能一并移动，技能名与部署名不变（FR-003）。
 ///
-/// 目标分类已存在时拒绝合并；同名不改动。
+/// 在编码库或龙虾库执行时，会一并处理 `shared/` 中的同名分类目录；目标分类已存在时拒绝合并；同名不改动。
 pub fn rename_category(root: &Path, domain: Domain, from: &str, to: &str) -> Result<usize> {
     let from = from.trim();
     let to = to.trim();
@@ -130,28 +140,45 @@ pub fn rename_category(root: &Path, domain: Domain, from: &str, to: &str) -> Res
         return Ok(0);
     }
 
-    let source = root.join(domain.dir_name()).join(from);
-    let target = root.join(domain.dir_name()).join(to);
-    if !source.is_dir() {
+    let candidate_domains: &[Domain] = match domain {
+        Domain::Shared => &[Domain::Shared],
+        Domain::Code => &[Domain::Code, Domain::Shared],
+        Domain::Lobster => &[Domain::Lobster, Domain::Shared],
+    };
+
+    let mut pairs: Vec<(PathBuf, PathBuf)> = Vec::new();
+    for &d in candidate_domains {
+        let source = root.join(d.dir_name()).join(from);
+        if source.is_dir() {
+            let target = root.join(d.dir_name()).join(to);
+            pairs.push((source, target));
+        }
+    }
+
+    if pairs.is_empty() {
         return Err(CoreError::other(format!(
             "分类「{from}」不存在（{}）",
             domain.label()
         )));
     }
-    if target.exists() && !same_path(&source, &target) {
-        return Err(CoreError::other(format!(
-            "目标分类「{to}」已存在，未重命名"
-        )));
+    for (source, target) in &pairs {
+        if target.exists() && !same_path(source, target) {
+            return Err(CoreError::other(format!(
+                "目标分类「{to}」已存在，未重命名"
+            )));
+        }
     }
 
-    std::fs::rename(&source, &target).map_err(|err| CoreError::io(target.clone(), err))?;
+    for (source, target) in &pairs {
+        std::fs::rename(source, target).map_err(|err| CoreError::io(target.clone(), err))?;
+    }
 
     let index = SkillIndex::build(root)?;
     Ok(index
         .all()
         .iter()
         .filter(|entry| {
-            entry.domain == domain
+            entry.domain.visible_in(domain)
                 && entry
                     .category
                     .as_deref()

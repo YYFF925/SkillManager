@@ -17,6 +17,16 @@ pub fn copy_skill(
     to: Domain,
     category: Option<&str>,
 ) -> Result<SkillRef> {
+    if reference.domain == Domain::Shared {
+        return Err(CoreError::other(
+            "共享技能已同时出现在编码库与龙虾库，无需复制；如需转为单库归属请取消共享",
+        ));
+    }
+    if to == Domain::Shared {
+        return Err(CoreError::other(
+            "请使用升级为共享（skill share）将技能设为两库共享，而不是复制",
+        ));
+    }
     if let Some(category) = category {
         crate::domain::validate_category_name(category)?;
     }

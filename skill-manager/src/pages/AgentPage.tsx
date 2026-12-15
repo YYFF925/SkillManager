@@ -40,7 +40,7 @@ import { DeployDialog } from "../components/DeployDialog";
 import { QuickDeploy } from "../components/QuickDeploy";
 import { AgentPresetPills } from "../components/AgentPresetPills";
 // 部署记录的目标展示名（`agent:<key>`/`shared`/`hermes:default`）复用库内既有映射。
-import { targetLabel as deploymentTargetName } from "../lib/targets";
+import { targetBelongsToDomain, targetLabel as deploymentTargetName } from "../lib/targets";
 import { Badge, Button, ConfirmDialog, Dialog, Notice, Segmented } from "../components/ui";
 
 /** 共享目录目标标识（与 core 的 `shared` 取值一致）；它是编码 Agent 的部署目标。 */
@@ -395,14 +395,22 @@ function LocalSkillsView({
                       }`}
                     />
                   )}
-                  <h3 className="min-w-0 flex-1 truncate text-[14px] font-semibold" title={skill.name}>
-                    <button type="button" className="max-w-full truncate text-left" onClick={() => setDetailSkill(skill)}>
+                  <h3 className="flex min-w-0 flex-1 items-baseline gap-1.5" title={skill.name}>
+                    <button type="button" className="truncate text-left" onClick={() => setDetailSkill(skill)}>
                       {skill.name}
                     </button>
                     {skill.comment && (
-                      <span className="ml-1 text-[11px] font-normal text-faint">
+                      <span className="shrink-0 text-[11px] font-normal text-faint">
                         （{skill.comment}）
                       </span>
+                    )}
+                    {skill.library_skill?.startsWith("shared/") && (
+                      <Badge
+                        tone="blue"
+                        title="两库共享（唯一真值，同时出现在技能库与龙虾技能库）"
+                      >
+                        共享
+                      </Badge>
                     )}
                   </h3>
                   {!skill.managed && (
@@ -417,7 +425,7 @@ function LocalSkillsView({
                       <Upload className="size-3.5" strokeWidth={1.75} />
                     </button>
                   )}
-                  {skill.managed && skill.library_skill && (
+                  {skill.managed && skill.library_skill && !skill.library_skill.startsWith("shared/") && (
                     <button
                       type="button"
                       title={`复制 ${skill.library_skill} 到另一库`}
@@ -597,8 +605,8 @@ function DeploymentList({
 
 
   const mine = useMemo(
-    () => records.filter((record) => record.skill.startsWith(`${domain}/`)),
-    [records, domain],
+    () => records.filter((record) => targetBelongsToDomain(record.target, domain, agents)),
+    [records, domain, agents],
   );
 
   const visible = useMemo(() => {
@@ -695,10 +703,18 @@ function DeploymentList({
                     className={`size-2 shrink-0 rounded-full ${paused ? "bg-warn" : "bg-accent-light"}`}
                   />
                   <h3
-                    className="min-w-0 flex-1 truncate text-[14px] font-semibold"
+                    className="flex min-w-0 flex-1 items-baseline gap-1.5 text-[14px] font-semibold"
                     title={record.skill}
                   >
-                    {skillName(record.skill)}
+                    <span className="truncate">{skillName(record.skill)}</span>
+                    {record.skill.startsWith("shared/") && (
+                      <Badge
+                        tone="blue"
+                        title="两库共享（唯一真值，同时出现在技能库与龙虾技能库）"
+                      >
+                        共享
+                      </Badge>
+                    )}
                   </h3>
                   <Badge tone={paused ? "amber" : "green"}>
                     {paused ? "本地有变更" : "已同步"}
@@ -862,9 +878,19 @@ function SkillPickerDialog({
                         )
                       }
                     />
-                    <span className="min-w-0">
-                      <span className="block truncate text-[13px] font-medium" title={skill.name}>
-                        {skill.name}
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-1.5">
+                        <span className="truncate text-[13px] font-medium" title={skill.name}>
+                          {skill.name}
+                        </span>
+                        {skill.domain === "shared" && (
+                          <Badge
+                            tone="blue"
+                            title="两库共享（唯一真值，同时出现在技能库与龙虾技能库）"
+                          >
+                            共享
+                          </Badge>
+                        )}
                       </span>
                       {skill.comment && (
                         <span className="block truncate text-[12px] text-muted">{skill.comment}</span>

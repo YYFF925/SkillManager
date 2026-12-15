@@ -225,7 +225,7 @@ impl UpstreamService<'_> {
             let imported: BTreeSet<String> = index
                 .all()
                 .iter()
-                .filter(|entry| entry.domain == domain)
+                .filter(|entry| entry.domain.visible_in(domain))
                 .filter_map(|entry| entry.source.as_ref())
                 .filter(|source| super::repo_key(&source.repo) == super::repo_key(repo))
                 .map(|source| source.subpath.clone())

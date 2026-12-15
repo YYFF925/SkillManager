@@ -73,6 +73,10 @@ pub enum SkillAction {
     Create(super::acquire::CreateArgs),
     /// 跨管理域复制技能（不部署，两份独立维护）。
     Copy(super::acquire::CopyArgs),
+    /// 将单域技能升级为两库共享技能（shared/）。
+    Share(super::acquire::ShareArgs),
+    /// 取消共享，将共享技能转为仅归属编码库或龙虾库并清理另一端部署。
+    Unshare(super::acquire::UnshareArgs),
     /// 检查上游变化（单技能/仓库/全库；只展示，不应用）。
     Check(super::acquire::CheckArgs),
     /// 显式单项采用上游更新。
@@ -371,6 +375,8 @@ fn dispatch(
         SkillAction::Adopt(args) => super::acquire::adopt(ctx, args),
         SkillAction::Create(args) => super::acquire::create(ctx, args),
         SkillAction::Copy(args) => super::acquire::copy(ctx, args),
+        SkillAction::Share(args) => super::acquire::share(ctx, args),
+        SkillAction::Unshare(args) => super::acquire::unshare(ctx, args),
         SkillAction::Check(args) => super::acquire::check(ctx, args),
         SkillAction::Update(args) => super::acquire::update(ctx, args),
         SkillAction::UpdateRepo(args) => super::acquire::update_repo(ctx, args),
@@ -563,7 +569,10 @@ fn list(ctx: &AppContext, args: ListArgs) -> Result<(CliResult, String)> {
         preset: args.preset.clone(),
     };
     let hits = index.search(&query);
-    let mut summaries: Vec<SkillSummary> = hits.iter().map(|entry| entry.to_summary()).collect();
+    let mut summaries: Vec<SkillSummary> = hits
+        .iter()
+        .map(|entry| entry.to_summary_for(domain))
+        .collect();
     if let Some(target) = &deployed_target {
         let records = ctx.state().deployments()?;
         let target = target.as_str();

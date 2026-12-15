@@ -58,7 +58,7 @@ $skillManagerCli = Join-Path $env:LOCALAPPDATA 'Skill Manager\skill-manager.exe'
 
 **参数书写约定**
 
-- `<domain>` = `code|lobster`；`<ref>` = `<domain>/<name>`；`<target>` = Agent key、`shared` 或 `hermes:default`。
+- `<domain>` = `code|lobster`（库视图/预设/分类；`import`/`archive list`/`update-repo`/`rejected` 亦接受 `shared`）；`<ref>` = `<code|lobster|shared>/<name>`；`<target>` = Agent key、`shared` 或 `hermes:default`。
 - `a | b` 表示互斥参数；`…` 表示可重复条目；未给的编辑参数表示**保持原值**，不表示清空。
 - 多个位置参数（如 `<ref>...`、`<name>...`）在 shell 中需各自作为独立参数传入。
 
@@ -97,9 +97,9 @@ skill task <ref>... [--requirement <text>]
 - `--agents`：`all` 删除限制键（= 全支持）、`none` 写显式空集合、其余为逗号分隔名单；
   `--oses` 同规则。`--tags` 是替换集合，空字符串清空。`--comment` 空字符串清除。
 - `tag add/detach` 只增减目标标签（不替换）；`tag rename/remove` 两域统一治理，`remove` 只解除关联。
-- `category rename` 重命名一级分类目录，该分类下全部技能一并移动；目标分类已存在则拒绝。不改技能名。
+- `category rename` 重命名一级分类目录，该分类下全部技能一并移动（`shared/` 下同名分类一并迁移）；目标分类已存在则拒绝。不改技能名。
 - `move` 必须给 `--category` 或 `--uncategorized` 之一；不改技能名。
-- `archive add` 先卸载该技能全部受管部署，成功后才移到 `archive/<domain>/[<category>/]<name>/`；外改副本或卸载失败则不归档。`restore` 保留原分类与标签，不重新部署；目标已有同名活技能则拒绝。`delete` 从归档永久删除。
+- `archive add` 先卸载该技能全部受管部署（`shared/` 涵盖两域），成功后才移到 `archive/<domain>/[<category>/]<name>/`；外改副本或卸载失败则不归档。`restore` 保留原分类与标签，不重新部署；目标或冲突域已有同名活技能则拒绝。`delete` 从归档永久删除。
 - `translation set` / `overlay set` 必须给 `--file` 或 `--stdin` 之一，否则报错退出 1。
 - overlay 的 `--agent` / `--os` 省略即该维度通用（`_`）。
 - `task` 生成可复制的维护说明（含配套维护 Skill 库内路径与“按其规范执行”）；不改库、不部署、不上传。
@@ -116,6 +116,8 @@ skill adopt <target> <name>... [--category <c> | --uncategorized]
 skill adopt-hermes <profile> <name>...
 skill create <ref> [--category <c> | --uncategorized] [--comment <text>] [--tags <csv>]
 skill copy <ref> --to <domain> [--category <c> | --uncategorized]
+skill share <ref>
+skill unshare <ref> --to <code|lobster>
 skill check [<ref>] [--repo <url>] [--all]
 skill update <ref> [--to <commit-oid>]
 skill update-repo <repo-url> [--include-new <subpath>...] [--domain <domain>]
@@ -133,6 +135,9 @@ skill skipped
   （返回 `failed` 并说明“后续不继续该获取”，不误报入库）。
 - `--to` / `--version` 缺省采用最近检查所得的具体远端提交；尚无检查结果会提示先检查。
 - `update-repo` 只处理两域该仓库**未采用、未跳过**的已有条目；新增只处理 `--include-new` 显式选定项。
+- `share` 将非共享技能（`code/<name>` / `lobster/<name>`）升级为 `shared/<name>`（保留分类与 `.manager/`，并原子迁移本机 SQLite 部署/Hermes 启用/上游检查记录；另一库已有同名技能则拒绝）。
+- `unshare` 将 `shared/<name>` 退回仅归属 `--to code` 或 `lobster`：先校验目标库无重名，再检查被放弃管理域的受管副本是否有外部修改（任一项冲突即整笔中止、不移动目录），然后清理被放弃域部署副本及 Hermes 启用记录并迁移目录与剩余本机记录。
+- `copy` 仅用于 `code` 与 `lobster` 之间独立复制；不支持将 `shared` 作为来源或目标。
 - `adopt` 的目标为内置 Agent key 或 `shared`；管理域由目标所属域决定，共享目录进入编码库并接管原共享部署。批量不同资料用 `--metadata-file` 按技能名给各自资料。
 - 已知限制：`import` / `update-repo` 没有 `--tags` / `--comment` 参数，新增候选入库时标签与注释
   继承上游 `.manager`，只能补充分类（GUI 与 CLI 一致）。入库后再用 `skill set` 补充标签/注释。

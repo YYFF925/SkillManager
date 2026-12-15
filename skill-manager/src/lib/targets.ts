@@ -48,3 +48,26 @@ export function targetLabel(value: string, agents: AgentView[]): string {
   }
   return agents.find((agent) => agent.key === key)?.display_name ?? value;
 }
+
+/** 判断部署目标标识是否归属指定库管理域（`code` 或 `lobster`）。 */
+export function targetBelongsToDomain(
+  target: string,
+  domain: Domain,
+  agents: AgentView[],
+): boolean {
+  const key = normalizeTarget(target);
+  if (key === SHARED_TARGET) {
+    return domain === "code";
+  }
+  if (key === HERMES_DEFAULT_TARGET) {
+    return domain === "lobster";
+  }
+  const found = agents.find((agent) => agent.key === key);
+  if (found) {
+    return found.domain === domain;
+  }
+  if (agents.length === 0) {
+    return key === "openclaw" || key === "hermes" ? domain === "lobster" : domain === "code";
+  }
+  return false;
+}

@@ -15,9 +15,9 @@ import {
   setSkill,
   setTranslation,
   type AgentCatalogEntry,
-  type Domain,
   type OverlayEntryView,
   type SkillDetail as SkillDetailData,
+  type SkillDomain,
   type SkillSummary,
 } from "../services/client";
 import { OS_OPTIONS, buildSupportArg } from "../lib/support";
@@ -83,6 +83,10 @@ export interface ManagerEditorProps {
   tagCandidates: string[];
   /** 分类修改单独走“移动到分类”（实际移动目录）。 */
   onOpenMove: (skill: SkillSummary) => void;
+  /** 升级为共享。 */
+  onShare?: (skill: SkillSummary) => void;
+  /** 取消共享。 */
+  onUnshare?: (skill: SkillSummary) => void;
   onSaved: (message: string) => void;
 }
 
@@ -92,10 +96,12 @@ export function ManagerEditor({
   agents,
   tagCandidates,
   onOpenMove,
+  onShare,
+  onUnshare,
   onSaved,
 }: ManagerEditorProps) {
   const skill = detail?.skill ?? null;
-  const domain: Domain = skill?.domain ?? "code";
+  const domain: SkillDomain = skill?.domain ?? "code";
 
   const [comment, setComment] = useState("");
   const [tags, setTags] = useState<string[]>([]);
@@ -132,7 +138,7 @@ export function ManagerEditor({
   const agentOptions = agents
     .filter(
       (agent) =>
-        agent.domain === domain &&
+        (domain === "shared" || agent.domain === domain) &&
         (agent.detected || (skill.agents ?? []).includes(agent.key)),
     )
     .map((agent) => ({ value: agent.key, label: agent.display_name }));
@@ -172,6 +178,28 @@ export function ManagerEditor({
 
   return (
     <div className="grid grid-cols-2 gap-3.5">
+      <Field label="共享状态" className="col-span-2">
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-[13px] text-ink-3">
+            {domain === "shared"
+              ? "两库共享（唯一真值，同时出现在技能库与龙虾技能库）"
+              : domain === "code"
+                ? "仅编码技能库"
+                : "仅龙虾技能库"}
+          </p>
+          {domain === "shared"
+            ? onUnshare && (
+                <Button compact onClick={() => onUnshare(skill)}>
+                  取消共享…
+                </Button>
+              )
+            : onShare && (
+                <Button compact onClick={() => onShare(skill)}>
+                  升级为共享…
+                </Button>
+              )}
+        </div>
+      </Field>
       <Field label="中文注释">
         <input
           className="field-input"
@@ -330,7 +358,7 @@ export function ManagerEditor({
 
 export interface OverlayEditorProps {
   reference: string;
-  domain: Domain;
+  domain: SkillDomain;
   agents: AgentCatalogEntry[];
   reloadToken: number;
   onChanged: (message: string) => void;
@@ -377,7 +405,9 @@ export function OverlayEditor({
     };
   }, [reference, reloadToken, version]);
 
-  const agentOptions = agents.filter((item) => item.domain === domain);
+  const agentOptions = agents.filter(
+    (item) => domain === "shared" || item.domain === domain,
+  );
 
   async function read(entry: OverlayEntryView) {
     setError(null);

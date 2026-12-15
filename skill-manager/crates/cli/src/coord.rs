@@ -174,6 +174,14 @@ pub fn to_invoke(command: &Command) -> Option<(String, Value)> {
                     "uncategorized": args.uncategorized,
                 }),
             )),
+            SkillAction::Share(args) => Some((
+                "skill_share".into(),
+                json!({ "reference": args.reference }),
+            )),
+            SkillAction::Unshare(args) => Some((
+                "skill_unshare".into(),
+                json!({ "reference": args.reference, "to": args.to }),
+            )),
             SkillAction::Update(args) => Some((
                 "skill_update".into(),
                 json!({ "reference": args.reference, "to": args.to, "job_id": job_id() }),

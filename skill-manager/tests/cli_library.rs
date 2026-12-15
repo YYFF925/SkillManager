@@ -688,3 +688,37 @@ fn get_reports_vault_path_and_nested_file_tree() {
     assert_eq!(references["is_dir"], true);
     assert_eq!(references["children"][0]["path"], "references/deep.md");
 }
+
+#[test]
+fn share_unshare_and_dual_library_listing_via_cli() {
+    let env = TestEnv::new();
+    seed(&env);
+
+    // 升级 code/alpha 为 shared/alpha。
+    let shared = env.cli_json(&["skill", "share", "code/alpha"]);
+    assert_eq!(shared["domain"], "shared");
+    assert_eq!(shared["name"], "alpha");
+    assert!(env.vault.join("shared/工具/alpha/SKILL.md").is_file());
+    assert!(!env.vault.join("code/工具/alpha").exists());
+
+    // 在编码库与龙虾库列表中均出现。
+    let code_list = env.cli_json(&["skill", "list", "--domain", "code"]);
+    assert!(code_list["skills"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|s| s["domain"] == "shared" && s["name"] == "alpha"));
+    let lobster_list = env.cli_json(&["skill", "list", "--domain", "lobster"]);
+    assert!(lobster_list["skills"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|s| s["domain"] == "shared" && s["name"] == "alpha"));
+
+    // 取消共享到 lobster -> 仅出现在龙虾库。
+    let unshared = env.cli_json(&["skill", "unshare", "shared/alpha", "--to", "lobster"]);
+    assert_eq!(unshared["skill"]["domain"], "lobster");
+    assert_eq!(unshared["skill"]["name"], "alpha");
+    assert!(env.vault.join("lobster/工具/alpha/SKILL.md").is_file());
+    assert!(!env.vault.join("shared/工具/alpha").exists());
+}

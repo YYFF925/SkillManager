@@ -2,7 +2,7 @@
 
 **Date**: 2026-10-15 | 原则（research.md D6）：领域子命令、全局 `--json`、无交互；决策由 Agent 对话获得用户明确指令后以参数传入。
 
-约定：`<domain>` = `code|lobster`；`<ref>` = `<domain>/<name>`；`<target>` = Agent key、`shared` 或 `hermes:default`。所有命令支持全局 `--json`、`--vault <path>`、`--state-dir <path>`；后者隔离本机 SQLite、检查缓存与日志，用于两机模拟，不改变共享内容真值。
+约定：`<domain>` = `code|lobster`（库视图/预设）；技能引用 `<ref>` = `<domain|shared>/<name>`；`<target>` = Agent key、`shared` 或 `hermes:default`。所有命令支持全局 `--json`、`--vault <path>`、`--state-dir <path>`；后者隔离本机 SQLite、检查缓存与日志，用于两机模拟，不改变共享内容真值。
 
 `a | b` 表示互斥参数，`...` 表示可重复条目；未给的编辑参数表示保持原值，不表示清空。`--category <c> | --uncategorized` 区分一级分类与明确未分类。命令和字段是待实现契约，不表示软件已经可运行。
 
@@ -30,6 +30,8 @@ skill tag rename <old> <new> | skill tag remove <tag>        # 两域统一治�
 skill category rename --domain <domain> <old> <new>          # 重命名一级分类目录，该分类下全部技能一并移动
 skill move <ref> (--category <c> | --uncategorized)          # 移目录、不改名
 skill copy <ref> --to <domain> [--category <c> | --uncategorized]
+skill share <ref>                                           # 升级为两库共享（shared/<name>），另一库同名时阻止
+skill unshare <ref> --to <code|lobster>                     # 取消共享到指定单库（先卸载放弃域受管部署，有外改则中止）
 skill delete <ref>...                                       # 删库并清理；本地外改副本暂停
 skill archive add <ref>...                                  # 先卸载全部受管部署，成功后才移入 archive/
 skill archive list [--domain <domain>]                      # 列出已归档技能（含原分类、标签、库内相对路径）

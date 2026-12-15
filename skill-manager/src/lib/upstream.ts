@@ -18,6 +18,7 @@ import {
   type Domain,
   type FetchProgress,
   type SkillCheckView,
+  type SkillDomain,
   type SkillSummary,
   type UpdateItemView,
   type UpdateRepoView,
@@ -59,7 +60,7 @@ export interface UpstreamController {
     category?: string,
   ) => Promise<UpdateRepoView>;
   /** 明确“不入库并记住”的新增候选；成功后从报告中移除。 */
-  reject: (repo: string, domain: Domain, skills: string[]) => Promise<void>;
+  reject: (repo: string, domain: SkillDomain, skills: string[]) => Promise<void>;
   /** 跳过技能当前上游版本；成功后标记为已跳过。 */
   skip: (reference: string, version?: string) => Promise<void>;
   /** 恢复提醒；成功后按版本对比恢复提示状态。 */
@@ -85,6 +86,10 @@ export function reconcileReportWithSkills(
     byRef.set(`${skill.domain}/${skill.name}`, skill);
     if (skill.source) {
       importedKeys.add(`${skill.domain}\0${skill.source.repo}\0${skill.source.subpath}`);
+      if (skill.domain === "shared") {
+        importedKeys.add(`code\0${skill.source.repo}\0${skill.source.subpath}`);
+        importedKeys.add(`lobster\0${skill.source.repo}\0${skill.source.subpath}`);
+      }
     }
   }
 
@@ -268,7 +273,7 @@ export function useUpstream(scheduledReport?: CheckReportView | null): UpstreamC
     });
   }
 
-  async function reject(repo: string, domain: Domain, skills: string[]): Promise<void> {
+  async function reject(repo: string, domain: SkillDomain, skills: string[]): Promise<void> {
     await rejectNew(repo, domain, skills);
     const rejected = new Set(skills);
     setReport((prev) =>

@@ -77,8 +77,11 @@ export interface LocalDeleteOutcome {
   errors: ItemErrorView[];
 }
 
-/** 管理域。 */
+/** 界面管理域（技能库 / 龙虾技能库，及所属预设与部署目标）。 */
 export type Domain = "code" | "lobster";
+
+/** 技能底层所在域：`shared` 表示两库共享（单一真值，同时出现在两库）。 */
+export type SkillDomain = Domain | "shared";
 
 /** 阅读语言：有译文默认中文。 */
 export type ReadLang = "zh" | "orig";
@@ -105,7 +108,7 @@ export interface PresetRef {
 /** 技能摘要（列表项）。 */
 export interface SkillSummary {
   deployment_blocks: Record<string, string>;
-  domain: Domain;
+  domain: SkillDomain;
   name: string;
   category: string | null;
   comment: string | null;
@@ -656,7 +659,7 @@ export async function deleteSkills(references: string[]): Promise<SkillDeleteVie
 
 /** 已归档技能。 */
 export interface ArchivedSkillView {
-  domain: Domain;
+  domain: SkillDomain;
   name: string;
   category: string | null;
   vault_rel_dir: string;
@@ -724,7 +727,7 @@ export interface HermesProfilesView {
 export interface HermesSkillView {
   deployment_blocks: Record<string, string>;
   name: string;
-  domain: Domain;
+  domain: SkillDomain;
   /** 库内引用（`lobster/<名>`）；不在库内为 undefined。 */
   library_skill?: string;
   in_library: boolean;
@@ -967,7 +970,7 @@ export interface SkillCheckView {
 
 export interface CandidateView {
   repo: string;
-  domain: Domain;
+  domain: SkillDomain;
   subpath: string;
   name: string;
   description?: string;
@@ -1009,7 +1012,7 @@ export interface UpdateRepoView {
 
 export interface DecisionEntryView {
   repo: string;
-  domain: Domain;
+  domain: SkillDomain;
   rejected_subpaths: string[];
   seen_subpaths?: string[];
 }
@@ -1038,7 +1041,7 @@ export async function cancelFetch(jobId: string): Promise<boolean> {
 /** 选定候选入库。 */
 export async function importSkills(
   repo: string,
-  domain: Domain,
+  domain: SkillDomain,
   skills: string[],
   options: {
     reference?: string;
@@ -1090,6 +1093,22 @@ export async function copySkill(
   return invoke<SkillSummary>("skill_copy", { reference, to, ...options });
 }
 
+/** 取消共享的结果。 */
+export interface SkillUnshareView {
+  skill: SkillSummary;
+  cleanup: DeployItemView[];
+}
+
+/** 升级非共享技能为共享技能（`shared/<name>`）。 */
+export async function skillShare(reference: string): Promise<SkillSummary> {
+  return invoke<SkillSummary>("skill_share", { reference });
+}
+
+/** 取消共享，转为仅归属 `to`（`code` 或 `lobster`），并卸载被放弃域的受管部署。 */
+export async function skillUnshare(reference: string, to: Domain): Promise<SkillUnshareView> {
+  return invoke<SkillUnshareView>("skill_unshare", { reference, to });
+}
+
 /** 检查上游变化（只展示，不应用）。 */
 export async function checkUpstream(
   scope: { reference?: string; repo?: string; all?: boolean },
@@ -1112,7 +1131,7 @@ export async function updateSkillRepo(
   repo: string,
   options: {
     includeNew?: string[];
-    domain?: Domain;
+    domain?: SkillDomain;
     category?: string;
     uncategorized?: boolean;
     jobId: string;
@@ -1131,9 +1150,9 @@ export async function updateSkillRepo(
 /** 明确“不入库并记住”的新增候选。 */
 export async function rejectNew(
   repo: string,
-  domain: Domain,
+  domain: SkillDomain,
   skills: string[],
-): Promise<{ repo: string; domain: Domain; rejected: string[] }> {
+): Promise<{ repo: string; domain: SkillDomain; rejected: string[] }> {
   return invoke("skill_reject_new", { repo, domain, skills });
 }
 

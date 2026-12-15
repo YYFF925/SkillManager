@@ -5,12 +5,21 @@
 
 use std::path::PathBuf;
 
+use serde::Serialize;
+
 use crate::deploy::compose::remove_path;
 use crate::deploy::policy::is_hermes_pool_target;
-use crate::domain::SkillRef;
+use crate::domain::{Domain, SkillRef};
 use crate::error::{CoreError, Result};
 use crate::output::ItemError;
 use crate::state::deployments::DeploymentStatus;
+
+/// 取消共享的结果：迁移后的技能引用与被清理的另一域部署副本。
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct SkillUnshareOutcome {
+    pub skill: String,
+    pub cleanup: Vec<DeployItemView>,
+}
 
 use super::apply::{
     DeployItemView, DeployReport, DeploymentService, SkillArchiveDeleteOutcome,
@@ -235,6 +244,9 @@ impl DeploymentService<'_> {
         for record in records {
             let path = PathBuf::from(&record.target_path);
             let target_str = record.target.clone();
+            if is_hermes_pool_target(&target_str) {
+                self.remove_hermes_profile_copies(&reference.name)?;
+            }
             remove_path(&path)?;
             self.state
                 .delete_deployment(reference.domain, &reference.name, &target_str)
@@ -250,5 +262,115 @@ impl DeploymentService<'_> {
             });
         }
         Ok(removed)
+    }
+
+    /// 取消共享（`skill unshare`）：将共享技能转为仅归属 `to`（`code` 或 `lobster`）。
+    ///
+    /// 先校验并卸载被放弃管理域的受管部署（任一项有本地外改则整体中止、不移动目录），
+    /// 再迁移库目录与本机状态中的剩余部署/启用/检查记录。
+    pub fn unshare_skill(
+        &self,
+        reference: &SkillRef,
+        to: Domain,
+    ) -> Result<SkillUnshareOutcome> {
+        if reference.domain != Domain::Shared {
+            return Err(CoreError::other(format!(
+                "只能对共享技能执行取消共享：{reference}"
+            )));
+        }
+        if to == Domain::Shared {
+            return Err(CoreError::other(
+                "取消共享的目标必须是编码库（code）或龙虾库（lobster）",
+            ));
+        }
+
+        let index = self.index()?;
+        let entry = index
+            .get(reference)
+            .ok_or_else(|| CoreError::SkillNotFound {
+                domain: reference.domain.to_string(),
+                name: reference.name.clone(),
+            })?;
+
+        let dropped = if to == Domain::Code {
+            Domain::Lobster
+        } else {
+            Domain::Code
+        };
+
+        let target_ref = SkillRef {
+            domain: to,
+            name: entry.name.clone(),
+        };
+        crate::vault::manage::ensure_unique_name(
+            &self.vault_root,
+            to,
+            &entry.name,
+            Some(&entry.dir),
+        )?;
+        let target_dir = target_ref.dir_in(&self.vault_root, entry.category.as_deref());
+        if target_dir.exists() {
+            return Err(CoreError::DuplicateSkill {
+                domain: to.to_string(),
+                name: entry.name.clone(),
+            });
+        }
+
+        let mut to_remove = Vec::new();
+        for record in self.state.deployments_for(Domain::Shared, &entry.name)? {
+            let parsed = record.target.parse::<crate::domain::Target>()?;
+            let target_domain = self.resolver.domain_of(&parsed)?;
+            if target_domain == dropped {
+                to_remove.push(record);
+            }
+        }
+
+        // 先全量检查被放弃域的副本是否被外部修改；任一项冲突则整体中止。
+        for record in &to_remove {
+            let path = PathBuf::from(&record.target_path);
+            if self.is_locally_changed(record, &path)? {
+                return Err(CoreError::other(format!(
+                    "受管副本已被外部修改，取消共享已中止：{}（{}）；请先处理该副本后再取消共享",
+                    record.target, record.target_path
+                )));
+            }
+        }
+
+        let mut cleanup = Vec::new();
+        for record in to_remove {
+            let path = PathBuf::from(&record.target_path);
+            if is_hermes_pool_target(&record.target) {
+                self.remove_hermes_profile_copies(&entry.name)?;
+            }
+            remove_path(&path)?;
+            self.state
+                .delete_deployment(Domain::Shared, &record.name, &record.target)?;
+            cleanup.push(DeployItemView {
+                skill: reference.to_string(),
+                target: record.target,
+                path: record.target_path,
+                action: "removed".to_string(),
+                status: DeploymentStatus::Ok.as_str().to_string(),
+                applied_overlays: Vec::new(),
+                message: None,
+            });
+        }
+        if dropped == Domain::Lobster {
+            self.state
+                .remove_all_hermes_enables_for(Domain::Shared, &entry.name)?;
+        }
+
+        if let Some(parent) = target_dir.parent() {
+            std::fs::create_dir_all(parent).map_err(|err| CoreError::io(parent, err))?;
+        }
+        std::fs::rename(&entry.dir, &target_dir)
+            .map_err(|err| CoreError::io(target_dir.clone(), err))?;
+        self.state
+            .migrate_skill_domain(Domain::Shared, to, &entry.name)?;
+
+        Ok(SkillUnshareOutcome {
+            skill: target_ref.to_string(),
+            cleanup,
+        })
     }
 }

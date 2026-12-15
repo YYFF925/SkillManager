@@ -11,7 +11,6 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use crate::domain::SkillRef;
 use crate::error::Result;
 use crate::state::StateStore;
 use crate::toolcenter::catalog::{self, ToolEntry};
@@ -60,11 +59,7 @@ pub struct ToolSkillCandidates {
 }
 
 fn candidate(index: Option<&SkillIndex>, link: &crate::toolcenter::files::ToolSkillLink) -> ToolSkillCandidate {
-    let reference = SkillRef {
-        domain: link.domain,
-        name: link.name.clone(),
-    };
-    let entry = index.and_then(|index| index.get(&reference));
+    let entry = index.and_then(|index| index.get_in_view(link.domain, &link.name));
     ToolSkillCandidate {
         domain: link.domain.as_str().to_string(),
         name: link.name.clone(),

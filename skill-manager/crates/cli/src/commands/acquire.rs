@@ -12,13 +12,14 @@ use std::sync::Arc;
 
 use clap::Args;
 use serde_json::{json, Value};
+use skill_manager_core::deploy::DeploymentService;
 use skill_manager_core::domain::{Domain, SkillRef};
 use skill_manager_core::manager::SupportDecl;
 use skill_manager_core::sync::GitProgress;
 use skill_manager_core::upstream::check::CheckScope;
 use skill_manager_core::upstream::{decisions, UpdateRepoOutcome, UpstreamService};
 use skill_manager_core::vault::acquire::CategoryChoice;
-use skill_manager_core::vault::{adopt::AdoptMeta, copy_skill, create_skill};
+use skill_manager_core::vault::{adopt::AdoptMeta, copy_skill, create_skill, promote_to_shared};
 use skill_manager_core::{AppContext, CliResult, CoreError};
 
 type Result<T> = std::result::Result<T, CoreError>;
@@ -99,6 +100,23 @@ pub struct CopyArgs {
     pub category: Option<String>,
     #[arg(long, conflicts_with = "category")]
     pub uncategorized: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct ShareArgs {
+    /// 要升级为共享的技能引用 `<code|lobster>/<name>`。
+    #[arg(value_name = "ref")]
+    pub reference: String,
+}
+
+#[derive(Args, Debug)]
+pub struct UnshareArgs {
+    /// 共享技能引用 `shared/<name>`。
+    #[arg(value_name = "ref")]
+    pub reference: String,
+    /// 取消共享后保留的所属库（`code` 或 `lobster`）。
+    #[arg(long = "to", value_name = "domain")]
+    pub to: String,
 }
 
 #[derive(Args, Debug)]
@@ -487,6 +505,51 @@ pub fn copy(ctx: &AppContext, args: CopyArgs) -> Result<(CliResult, String)> {
     let data = json!({ "skill": summary, "from": reference.to_string() });
     let human = format!(
         "已复制 {reference} → {target_ref}（原件保留、副本独立维护、未部署）"
+    );
+    Ok((CliResult::from_data(&data), human))
+}
+
+pub fn share(ctx: &AppContext, args: ShareArgs) -> Result<(CliResult, String)> {
+    let reference = SkillRef::parse(&args.reference)?;
+    let root = ctx.vault()?.root().to_path_buf();
+    let target_ref = promote_to_shared(&root, ctx.state(), &reference)?;
+    let index = skill_manager_core::vault::SkillIndex::build(&root)?;
+    let summary = index
+        .get(&target_ref)
+        .map(|entry| entry.to_summary())
+        .ok_or_else(|| CoreError::SkillNotFound {
+            domain: target_ref.domain.to_string(),
+            name: target_ref.name.clone(),
+        })?;
+    let data = json!({ "skill": summary, "from": reference.to_string() });
+    let human = format!("已升级为共享技能：{reference} → {target_ref}（同时出现在编码库与龙虾库）");
+    Ok((CliResult::from_data(&data), human))
+}
+
+pub fn unshare(ctx: &AppContext, args: UnshareArgs) -> Result<(CliResult, String)> {
+    let reference = SkillRef::parse(&args.reference)?;
+    let to = Domain::from_str(&args.to)?;
+    let root = ctx.vault()?.root().to_path_buf();
+    let resolver = ctx.target_resolver()?;
+    let service = DeploymentService::new(root.clone(), &resolver, ctx.state());
+    let outcome = service.unshare_skill(&reference, to)?;
+    let target_ref = SkillRef::parse(&outcome.skill)?;
+    let index = skill_manager_core::vault::SkillIndex::build(&root)?;
+    let summary = index
+        .get(&target_ref)
+        .map(|entry| entry.to_summary())
+        .ok_or_else(|| CoreError::SkillNotFound {
+            domain: target_ref.domain.to_string(),
+            name: target_ref.name.clone(),
+        })?;
+    let data = json!({
+        "skill": summary,
+        "from": reference.to_string(),
+        "cleanup": outcome.cleanup,
+    });
+    let human = format!(
+        "已取消共享：{reference} → {target_ref}（清理另一库已部署副本 {} 项）",
+        outcome.cleanup.len()
     );
     Ok((CliResult::from_data(&data), human))
 }

@@ -507,3 +507,12 @@ Foundational → US10（环境；托盘检查依赖 US4/US5，容量依赖 US1�
 - [X] T153 [US6] 撤回 `IdentityService::save/distribute` 与 `sync pull` 对 `SOUL.md` 的覆盖；CLI `hermes identity` / Host `hermes_identity_*` 拒绝写入；Agent 工具清单去掉人格源命令。
 - [X] T154 [US6] 原型与正式 GUI 去掉 Hermes 档案页「SOUL」入口及 `IdentityEditor`；档案选择显示名仍可读 `SOUL.md` 首标题。
 - [X] T155 [US6] 修订 002 spec / data-model / CLI 契约 / 需求记录 / GLOSSARY / ADR 0001 / 技术参考与维护 Skill；`tests/cli_hermes.rs` 与 `cli_sync.rs` 验证不覆盖本机 SOUL。
+
+## Phase 27: 增量 — 底层共享技能（`shared/`）单一真值（2026-12-15）
+
+**目标**：在不增设第三套 UI 技能库分类、不改动“共享 Agent（共享目录）”文案的前提下，支持底层 `SkillManagerVault/shared/`（及 `archive/shared/`）存放单一真值共享技能，自动同时出现在编码库与龙虾库（带「共享」角标），支持非共享升级为共享（`skill share`）与共享取消共享回到单库（`skill unshare`）（FR-001/003/004/060、US1-6）。
+
+- [X] T156 [US1] Core 与状态存储：扩展 `Domain::Shared` / `Domain::ALL` / `Domain::LIBRARIES` / `visible_in`，实现 `StateStore::migrate_skill_domain` 事务级迁移与 `ensure_unique_name` 共享冲突矩阵；实现 `promote_to_shared` 与 `DeploymentService::unshare_skill`（放弃域局部变更前置检查、卸载清理、重命名、状态迁移）；更新索引可见性、预设归属按视图拆分、分类重命名、Hermes 档案、上游检查更新、归档恢复及 toolcenter 候选匹配。
+- [X] T157 [US1] CLI / Host / Tauri：接入 `skill share` / `skill unshare` 与 Host `skill_share` / `skill_unshare` 命令及 Agent 工具奇偶校验；CLI / Host / Tauri 的 `skill_list` 统一使用 `to_summary_for(domain)` 按库视图装配预设列表。
+- [X] T158 [US1] 原型与前端：`specs/001-skill-management-prototype/ui-prototype/` 与 React 页面/弹窗（`LibraryPage`、`SkillDetail`、`ManagerEditor`、`DeploymentStatus`、`ImportDialog`、`ArchiveDialog`、`UpstreamDialog`、`AgentPage`、`PresetPage`、`HermesPage`、`App`）接入蓝色「共享」角标、升级/取消共享交互、导入「设为共享」勾选项、按库筛选部署目标以及归档/删除双库警告。
+- [X] T159 [US1] 同步 `GLOSSARY.md`、`docs/requirements.md`、`specs/002-skill-management/` 与配套维护 Skill；新增 Rust 集成测试与 Vitest 前端测试并完成构建与测试验证。

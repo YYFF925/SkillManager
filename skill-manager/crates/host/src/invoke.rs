@@ -163,6 +163,16 @@ fn dispatch(runtime: &HostRuntime, command: &str, body: &Value) -> Result<Value,
         )
         .map(|value| serde_json::to_value(value).unwrap_or(serde_json::Value::Null))
         .map_err(InvokeError::Failed),
+        "skill_share" => commands::acquire::skill_share(runtime, req_string(body, "reference")?)
+            .map(|value| serde_json::to_value(value).unwrap_or(serde_json::Value::Null))
+            .map_err(InvokeError::Failed),
+        "skill_unshare" => commands::acquire::skill_unshare(
+            runtime,
+            req_string(body, "reference")?,
+            req_string(body, "to")?,
+        )
+        .map(|value| serde_json::to_value(value).unwrap_or(serde_json::Value::Null))
+        .map_err(InvokeError::Failed),
         "agent_list" => commands::agent::agent_list(runtime)
             .map(|value| serde_json::to_value(value).unwrap_or(serde_json::Value::Null))
             .map_err(InvokeError::Failed),

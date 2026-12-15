@@ -1,7 +1,15 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { LibraryPage } from "./LibraryPage";
-import { listSkills, renameCategory, type SkillSummary } from "../services/client";
+import {
+  deployStatus,
+  listSkills,
+  renameCategory,
+  skillShare,
+  skillUnshare,
+  type AgentView,
+  type SkillSummary,
+} from "../services/client";
 
 vi.mock("../services/client", async (importOriginal) => ({
   ...await importOriginal<typeof import("../services/client")>(),
@@ -9,6 +17,47 @@ vi.mock("../services/client", async (importOriginal) => ({
   listPresets: vi.fn(async () => [{ domain: "code", id: "daily", name: "日常维护", order: 0, members: [] }]),
   deployStatus: vi.fn(async () => [{ skill: "code/alpha", target: "agent:codex" }]),
   renameCategory: vi.fn(async () => ({ domain: "code", from: "家庭运维", to: "脚本", affected: 1 })),
+  skillShare: vi.fn(async (ref: string) => ({
+    deployment_blocks: {},
+    domain: "shared",
+    name: ref.split("/")[1] ?? ref,
+    category: null,
+    comment: null,
+    tags: [],
+    description: ref,
+    agents: null,
+    oses: null,
+    has_translation: false,
+    translation_stale: false,
+    vault_rel_dir: `shared/${ref.split("/")[1] ?? ref}`,
+    path: `/tmp/shared/${ref.split("/")[1] ?? ref}`,
+    entry_file: "SKILL.md",
+    source: null,
+    manager_error: null,
+    presets: [],
+  })),
+  skillUnshare: vi.fn(async (ref: string, to: "code" | "lobster") => ({
+    skill: {
+      deployment_blocks: {},
+      domain: to,
+      name: ref.split("/")[1] ?? ref,
+      category: null,
+      comment: null,
+      tags: [],
+      description: ref,
+      agents: null,
+      oses: null,
+      has_translation: false,
+      translation_stale: false,
+      vault_rel_dir: `${to}/${ref.split("/")[1] ?? ref}`,
+      path: `/tmp/${to}/${ref.split("/")[1] ?? ref}`,
+      entry_file: "SKILL.md",
+      source: null,
+      manager_error: null,
+      presets: [],
+    },
+    cleanup: [],
+  })),
 }));
 
 it("combines actual deployment, preset and text filters through the existing query", async () => {
@@ -214,4 +263,100 @@ it("pins the category rail and only scrolls it when categories overflow", async 
   );
   await screen.findByText("家庭运维");
   expect(container.querySelector(".category-rail")).toBeTruthy();
+});
+
+function agent(key: string, domain: "code" | "lobster", display_name: string): AgentView {
+  return {
+    key,
+    domain,
+    display_name,
+    skills_dir: `/tmp/${key}`,
+    skills_dir_custom: false,
+    skills_dir_default: `/tmp/${key}`,
+    project_rel_dir: null,
+    project_rel_dir_default: null,
+    instructions_target: `/tmp/${key}/AGENTS.md`,
+    detected: true,
+    enabled: true,
+    order: 0,
+    icon: null,
+    invert_in_dark: false,
+  };
+}
+
+it("renders blue 共享 badge, filters deployments by current library domain, and wires share/unshare + dual-domain warnings", async () => {
+  const sharedCred: SkillSummary = {
+    ...summary("cred", "通用"),
+    domain: "shared",
+    vault_rel_dir: "shared/通用/cred",
+  };
+  const codeAlpha = summary("alpha", "通用");
+  const agents = [agent("codex", "code", "Codex"), agent("hermes", "lobster", "Hermes")];
+
+  vi.mocked(listSkills).mockResolvedValue({
+    skills: [sharedCred, codeAlpha],
+    total: 2,
+    tag_candidates: [],
+    categories: ["通用"],
+  });
+  vi.mocked(deployStatus).mockResolvedValue([
+    {
+      skill: "shared/cred",
+      target: "agent:hermes",
+      target_path: "/tmp/hermes/cred",
+      status: "ok",
+      source_hash: null,
+      deployed_hash: null,
+      synced_at: null,
+      library_exists: true,
+      warning: undefined,
+      deployment_blocks: {},
+    },
+    {
+      skill: "code/alpha",
+      target: "agent:codex",
+      target_path: "/tmp/codex/alpha",
+      status: "ok",
+      source_hash: null,
+      deployed_hash: null,
+      synced_at: null,
+      library_exists: true,
+      warning: undefined,
+      deployment_blocks: {},
+    },
+  ]);
+
+  render(<LibraryPage domain="code" os="macos" agents={agents} reloadToken={0} onCount={vi.fn()} />);
+
+  expect(await screen.findByText("共享")).toBeTruthy();
+
+  // 指定部署目标只包含属于编码库的 codex，不混入龙虾域 hermes。
+  fireEvent.click(screen.getByRole("button", { name: "指定部署目标" }));
+  expect(await screen.findByRole("option", { name: "Codex" })).toBeTruthy();
+  expect(screen.queryByRole("option", { name: "Hermes" })).toBeNull();
+
+  // shared/cred 仅部署在 hermes（龙虾域），因此在编码库“本机未部署”中保留而“本机已部署”中不显示。
+  fireEvent.click(screen.getByRole("button", { name: "本机未部署" }));
+  expect(await screen.findByRole("button", { name: "cred" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "alpha" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "全部" }));
+
+  // 非共享 alpha 菜单提供“升级为共享…”和“复制到另一库…”，确认后调用 skillShare。
+  fireEvent.click(await screen.findByRole("button", { name: "更多操作 · alpha" }));
+  expect(screen.getByRole("menuitem", { name: "复制到另一库…" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("menuitem", { name: "升级为共享…" }));
+  fireEvent.click(await screen.findByRole("button", { name: "升级为共享" }));
+  await waitFor(() => expect(skillShare).toHaveBeenCalledWith("code/alpha"));
+
+  // 共享 cred 菜单隐藏“复制到另一库…”，提供“取消共享…”，确认后调用 skillUnshare。
+  fireEvent.click(screen.getByRole("button", { name: "更多操作 · cred" }));
+  expect(screen.queryByRole("menuitem", { name: "复制到另一库…" })).toBeNull();
+  fireEvent.click(screen.getByRole("menuitem", { name: "取消共享…" }));
+  fireEvent.click(await screen.findByRole("button", { name: "确认取消共享" }));
+  await waitFor(() => expect(skillUnshare).toHaveBeenCalledWith("shared/cred", "code"));
+
+  // 共享技能删除确认弹窗明确提示同时影响两库。
+  fireEvent.click(screen.getByRole("button", { name: "更多操作 · cred" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "删除技能…" }));
+  expect(await screen.findByText(/同时从编码库与龙虾库移除/)).toBeTruthy();
 });

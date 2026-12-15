@@ -84,8 +84,10 @@ pub struct SkillEntry {
     pub translation_stale: bool,
     /// `.manager` 读取失败原因；不为空时资料的展示不作有效结论。
     pub manager_error: Option<String>,
-    /// 该技能所属预设（同域，按预设顺序）。
+    /// 该技能所属预设（按预设顺序；共享技能含编码库与龙虾库所属预设）。
     pub presets: Vec<PresetRef>,
+    /// 按库（编码库/龙虾库）分开记录的所属预设。
+    pub presets_by_domain: BTreeMap<Domain, Vec<PresetRef>>,
 }
 
 impl SkillEntry {
@@ -99,12 +101,13 @@ impl SkillEntry {
         use crate::domain::Target;
 
         let mut targets: Vec<_> = AgentCatalog::embedded().all().iter()
-            .filter(|agent| agent.reference_domain == self.domain)
+            .filter(|agent| self.domain.visible_in(agent.reference_domain))
             .map(|agent| Target::Agent { key: agent.key.clone() })
             .collect();
-        if self.domain == Domain::Code {
+        if self.domain.visible_in(Domain::Code) {
             targets.push(Target::Shared);
-        } else {
+        }
+        if self.domain.visible_in(Domain::Lobster) {
             targets.push(Target::HermesDefault);
         }
         targets.into_iter().filter_map(|target| {
@@ -126,10 +129,10 @@ impl SkillEntry {
         }
     }
 
-    /// 该技能是否支持某 Agent：缺省按所属域内全支持解释（FR-007）。
+    /// 该技能是否支持某 Agent：缺省按所属域（共享技能含两域）全支持解释（FR-007）。
     pub fn supports_agent(&self, key: &str, agent_domain: Domain) -> bool {
         match &self.agents {
-            None => agent_domain == self.domain,
+            None => self.domain.visible_in(agent_domain),
             Some(list) => list.iter().any(|declared| declared == key),
         }
     }
@@ -168,8 +171,20 @@ impl SkillEntry {
         haystack.to_lowercase().contains(needle_lower)
     }
 
-    /// 稳定的对外表示（GUI 与 Agent 共用）。
-    pub fn to_summary(&self) -> SkillSummary {
+    /// 按视图域取所属预设；未指定视图时返回全部所属预设。
+    pub fn presets_for(&self, view: Option<Domain>) -> Vec<PresetRef> {
+        match view {
+            Some(domain) if matches!(domain, Domain::Code | Domain::Lobster) => self
+                .presets_by_domain
+                .get(&domain)
+                .cloned()
+                .unwrap_or_default(),
+            _ => self.presets.clone(),
+        }
+    }
+
+    /// 稳定的对外表示（GUI 与 Agent 共用），按给定视图域过滤 `presets`。
+    pub fn to_summary_for(&self, view: Option<Domain>) -> SkillSummary {
         SkillSummary {
             deployment_blocks: self.deployment_blocks(),
             domain: self.domain.as_str(),
@@ -187,8 +202,13 @@ impl SkillEntry {
             entry_file: self.entry_file.clone(),
             source: self.source.as_ref().map(SourceView::from_record),
             manager_error: self.manager_error.clone(),
-            presets: self.presets.clone(),
+            presets: self.presets_for(view),
         }
+    }
+
+    /// 稳定的对外表示（GUI 与 Agent 共用）。
+    pub fn to_summary(&self) -> SkillSummary {
+        self.to_summary_for(None)
     }
 }
 
@@ -287,7 +307,7 @@ impl SkillIndex {
     fn load_presets(&self) -> (HashMap<(Domain, String), Vec<PresetRef>>, Option<String>) {
         let mut membership: HashMap<(Domain, String), Vec<PresetRef>> = HashMap::new();
         let mut error: Option<String> = None;
-        for domain in Domain::ALL {
+        for domain in Domain::LIBRARIES {
             let presets = match PresetFile::load(&self.root, domain).and_then(|file| file.presets())
             {
                 Ok(presets) => presets,
@@ -320,10 +340,19 @@ impl SkillIndex {
     ) -> Result<SkillEntry> {
         let dir = item.dir;
         let mut errors: Vec<String> = Vec::new();
-        let presets = membership
-            .get(&(item.domain, item.name.to_lowercase()))
-            .cloned()
-            .unwrap_or_default();
+        let lower_name = item.name.to_lowercase();
+        let mut presets_by_domain = BTreeMap::new();
+        let mut presets = Vec::new();
+        for lib in Domain::LIBRARIES {
+            if item.domain.visible_in(lib) {
+                let list = membership
+                    .get(&(lib, lower_name.clone()))
+                    .cloned()
+                    .unwrap_or_default();
+                presets.extend(list.iter().cloned());
+                presets_by_domain.insert(lib, list);
+            }
+        }
 
         let meta = match MetaFile::load(&dir).and_then(|file| file.meta()) {
             Ok(meta) => meta,
@@ -380,6 +409,7 @@ impl SkillIndex {
             entry_file: item.entry_file,
             dir,
             presets,
+            presets_by_domain,
         })
     }
 
@@ -411,6 +441,13 @@ impl SkillIndex {
         })
     }
 
+    /// 按视图域（编码库或龙虾库）查找同名技能（含共享技能）。
+    pub fn get_in_view(&self, domain: Domain, name: &str) -> Option<&SkillEntry> {
+        self.skills.iter().find(|entry| {
+            entry.domain.visible_in(domain) && names_equal(&entry.name, name)
+        })
+    }
+
     /// 按技能名跨域定位；同名时按域顺序取第一个。
     pub fn find_by_name(&self, name: &str) -> Option<&SkillEntry> {
         self.skills
@@ -431,10 +468,11 @@ impl SkillIndex {
             .map(|text| text.trim().to_lowercase())
             .filter(|text| !text.is_empty());
 
-        self.skills
+        let mut matched: Vec<&SkillEntry> = self
+            .skills
             .iter()
             .filter(|entry| match query.domain {
-                Some(domain) => entry.domain == domain,
+                Some(domain) => entry.domain.visible_in(domain),
                 None => true,
             })
             .filter(|entry| category_matches(&query.category, entry))
@@ -458,12 +496,21 @@ impl SkillIndex {
             })
             .filter(|entry| match &query.preset {
                 Some(preset) => entry
-                    .presets
+                    .presets_for(query.domain)
                     .iter()
                     .any(|item| names_equal(&item.id, preset)),
                 None => true,
             })
-            .collect()
+            .collect();
+        if matches!(query.domain, Some(Domain::Code | Domain::Lobster)) {
+            matched.sort_by(|a, b| {
+                a.category
+                    .cmp(&b.category)
+                    .then(a.name.cmp(&b.name))
+                    .then(a.domain.cmp(&b.domain))
+            });
+        }
+        matched
     }
 
     /// 分类联动的标签候选：只含所选域与分类内实际出现的标签。
@@ -471,7 +518,7 @@ impl SkillIndex {
         let mut tags: Vec<String> = Vec::new();
         for entry in &self.skills {
             if let Some(domain) = domain {
-                if entry.domain != domain {
+                if !entry.domain.visible_in(domain) {
                     continue;
                 }
             }
@@ -488,12 +535,12 @@ impl SkillIndex {
         tags
     }
 
-    /// 指定域（或两域）出现的一级分类。
+    /// 指定域（或全库）出现的一级分类。
     pub fn categories(&self, domain: Option<Domain>) -> Vec<String> {
         let mut categories: Vec<String> = Vec::new();
         for entry in &self.skills {
             if let Some(domain) = domain {
-                if entry.domain != domain {
+                if !entry.domain.visible_in(domain) {
                     continue;
                 }
             }

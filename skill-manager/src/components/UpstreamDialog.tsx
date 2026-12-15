@@ -185,6 +185,11 @@ export function SingleSkillUpdateDialog({
         ) : (
           <ChangeFiles changes={skill.changes} />
         )}
+        {skill.skill.startsWith("shared/") && (
+          <p className="mt-2 text-[12px] text-accent">
+            该技能为两库共享：确认更新后将同时刷新技能库与龙虾技能库内容，并同步编码域与龙虾域的已有部署。
+          </p>
+        )}
       </div>
 
       <div className="mt-3.5">
@@ -216,7 +221,11 @@ function SkippedVersionsDialog({
   const reload = useCallback(async () => {
     try {
       const all = await listSkipped();
-      setEntries(all.filter((item) => item.skill.startsWith(`${domain}/`)));
+      setEntries(
+        all.filter(
+          (item) => item.skill.startsWith(`${domain}/`) || item.skill.startsWith("shared/"),
+        ),
+      );
       setError(null);
     } catch (err) {
       setError(String(err));
@@ -334,11 +343,17 @@ export function UpstreamDialog({
 
   const report = upstream.report;
   const domainSkills = useMemo(
-    () => (report?.skills ?? []).filter((skill) => skill.skill.startsWith(`${domain}/`)),
+    () =>
+      (report?.skills ?? []).filter(
+        (skill) => skill.skill.startsWith(`${domain}/`) || skill.skill.startsWith("shared/"),
+      ),
     [report, domain],
   );
   const domainCandidates = useMemo(
-    () => (report?.candidates ?? []).filter((candidate) => candidate.domain === domain),
+    () =>
+      (report?.candidates ?? []).filter(
+        (candidate) => candidate.domain === domain || candidate.domain === "shared",
+      ),
     [report, domain],
   );
 
@@ -379,7 +394,9 @@ export function UpstreamDialog({
     }
     setError(null);
     try {
-      await upstream.reject(openRepo, domain, [subpath]);
+      const candidateDomain =
+        repoCandidates.find((candidate) => candidate.subpath === subpath)?.domain ?? domain;
+      await upstream.reject(openRepo, candidateDomain, [subpath]);
       setSelected((current) => current.filter((item) => item !== subpath));
       setNotice("已记录“不入库并记住”，之后不再提示该候选。");
     } catch (err) {

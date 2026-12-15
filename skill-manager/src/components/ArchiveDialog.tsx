@@ -8,7 +8,7 @@ import {
   listArchivedSkills,
   restoreArchivedSkills,
   type ArchivedSkillView,
-  type Domain,
+  type SkillDomain,
 } from "../services/client";
 import { Button, ConfirmDialog, Dialog, Notice } from "./ui";
 
@@ -41,7 +41,8 @@ export function ArchiveDialog({
     return `${item.domain}/${item.name}`;
   }
 
-  function domainLabel(domain: Domain): string {
+  function domainLabel(domain: SkillDomain): string {
+    if (domain === "shared") return "共享";
     return domain === "code" ? "编码库" : "龙虾库";
   }
 

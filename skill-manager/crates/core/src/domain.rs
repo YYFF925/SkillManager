@@ -10,22 +10,25 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, Result};
 
-/// 管理域：编码库与龙虾库。
+/// 管理域：编码库、龙虾库与底层共享域。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Domain {
     Code,
     Lobster,
+    Shared,
 }
 
 impl Domain {
-    pub const ALL: [Domain; 2] = [Domain::Code, Domain::Lobster];
+    pub const ALL: [Domain; 3] = [Domain::Code, Domain::Lobster, Domain::Shared];
+    pub const LIBRARIES: [Domain; 2] = [Domain::Code, Domain::Lobster];
 
     /// 库内目录名，同时是 CLI 参数值。
     pub fn as_str(self) -> &'static str {
         match self {
             Domain::Code => "code",
             Domain::Lobster => "lobster",
+            Domain::Shared => "shared",
         }
     }
 
@@ -34,11 +37,25 @@ impl Domain {
         match self {
             Domain::Code => "编码库",
             Domain::Lobster => "龙虾库",
+            Domain::Shared => "共享",
         }
     }
 
     pub fn dir_name(self) -> &'static str {
         self.as_str()
+    }
+
+    pub fn is_shared(self) -> bool {
+        matches!(self, Domain::Shared)
+    }
+
+    /// 技能所属域是否出现在目标管理域中（共享技能同时出现在编码库与龙虾库）。
+    pub fn visible_in(self, target_domain: Domain) -> bool {
+        match target_domain {
+            Domain::Shared => self == Domain::Shared,
+            Domain::Code => matches!(self, Domain::Code | Domain::Shared),
+            Domain::Lobster => matches!(self, Domain::Lobster | Domain::Shared),
+        }
     }
 }
 
@@ -55,8 +72,9 @@ impl FromStr for Domain {
         match value {
             "code" => Ok(Domain::Code),
             "lobster" => Ok(Domain::Lobster),
+            "shared" => Ok(Domain::Shared),
             other => Err(CoreError::InvalidRef(format!(
-                "未知管理域 {other}（应为 code 或 lobster）"
+                "未知管理域 {other}（应为 code、lobster 或 shared）"
             ))),
         }
     }

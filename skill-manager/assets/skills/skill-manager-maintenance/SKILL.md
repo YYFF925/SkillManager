@@ -19,11 +19,10 @@ description: 维护 Skill Manager 的 SkillManagerVault：.manager 格式、目�
   本机记住路径；CLI 用全局 `--vault <path>` 指定。共享内容全部是库内可直接读写的文件，随库 Git 同步。
 - **共享目录**：按系统当前用户主目录自动定位 `.agents/skills`，无需设置，不提供自定义或清除路径。浏览不创建目录，首次部署时创建。
 - **本机技能收编与阅读**：`skill adopt` 接受内置 Agent key 或 `shared`；共享目录未受管技能进入编码库并接管原共享部署，不新增其他目标部署。`agent read-local <target> <name> [--file <相对路径>]` 只读实际本机副本，不以库内原件代替。
-- **管理域**：`code`（编码库）与 `lobster`（龙虾库）。域的边界是硬约束：编码技能不能部署给龙虾目标，
-  反之亦然；支持声明不能绕过域边界。
-- **技能身份** = 管理域 + 技能名，技能名即目录名。有上游来源的技能保留上游原名。
-- **分类** = 目录层级，最多一级（`code/<分类>/<技能名>/`）；未分类直接在域根下（`code/<技能名>/`）。
-  改分类 = 移动目录，技能名不变。分类路径不是技能身份。
+- **管理域与底层共享（`shared/`）**：界面可见库只有 `code`（编码库）与 `lobster`（龙虾库）两类（界面上的“共享 Agent / 共享目录”仍是编码部署目标 `shared`，保持不变）。非共享技能遵循硬边界：编码技能不能部署给龙虾目标，反之亦然，支持声明不能绕过域边界。底层 `shared/`（`shared/<name>`）作为单一真值，自动同时出现在编码库与龙虾库（带「共享」角标），支持同时部署到两域目标；可通过 `skill share` 从单库升级或入库/创建时指定 `shared`，也可 `skill unshare` 退回单库。
+- **技能身份** = 底层域（`code` / `lobster` / `shared`）+ 技能名，技能名即目录名。有上游来源的技能保留上游原名。
+- **分类** = 目录层级，最多一级（`<domain>/<分类>/<技能名>/`）；未分类直接在域根下（`<domain>/<技能名>/`）。
+  改分类 = 移动目录，技能名不变。在某库视图下 `skill category rename` 时，若 `shared/` 下存在同名分类目录会一并迁移。分类路径不是技能身份。
 - **本机状态**只在 SQLite（`skill-manager.db`，位于本机状态目录，与库分离）：部署记录、档案启用、
   Agent 配置、设置、工具本机安装记录、检查事实。共享内容真值不写 SQLite。
 - GLOSSARY 与数据模型见本项目仓库 `specs/002-skill-management/data-model.md`；命令契约见
@@ -38,15 +37,18 @@ SkillManagerVault/
 │       ├── SKILL.md（或 skill.md）及技能文件   # 原始内容
 │       └── .manager/        # 该技能的管理层
 ├── lobster/                 # 龙虾技能库，结构同上
-├── presets/<domain>.yaml    # 预设定义
+├── shared/                  # 底层共享技能（单一真值，同时出现在编码库与龙虾库列表；结构同上）
+├── archive/<domain>/...     # 已归档技能（code / lobster / shared）
+├── presets/<domain>.yaml    # 预设定义（仅 code / lobster）
 ├── instructions/global.md, <agent-key>.md   # 指令源
 ├── upstream-decisions.yaml  # 明确不入库的上游子路径 + 发现基线
 └── tools/<tool-slug>/tool.yaml, guide.md, 检查脚本   # 工具共享资料
 ```
 
-- **同名唯一性**：同域内技能名唯一，比较**大小写不敏感**（macOS 文件系统默认不区分大小写）。
-  创建、入库、收编、复制遇同域同名一律阻止，并给出可定位原因。**跨域允许同名**（`code/alpha` 与
-  `lobster/alpha` 可并存，两份独立维护）。
+- **同名唯一性**：比较**大小写不敏感**（macOS 文件系统默认不区分大小写）。
+  非共享域（`code`/`lobster`）之间**允许同名**（`code/alpha` 与 `lobster/alpha` 可并存，两份独立维护），
+  但均不得与同域或 `shared/` 中已有技能重名；`shared/` 不能与 `code/`、`lobster/` 或 `shared/` 中任何已有技能重名。
+  创建、入库、收编、复制、升级为共享遇冲突一律阻止，并给出可定位原因；`shared/` 不支持 `skill copy`。
 - 技能目录识别谓词：是目录且目录下存在**精确文件名** `SKILL.md` 或 `skill.md` 的普通文件；
   命中即不向下递归，超过一级的嵌套不是技能。`README.md`/`CLAUDE.md` 不作为技能标记。
 - 分类名与技能名按 CLI 校验规则（不能为空、不能含路径分隔符等）；跨域同名、同域不同名都可查询。
@@ -60,7 +62,7 @@ SkillManagerVault/
 ```yaml
 tags: [代码分析, 文档]        # 标签，可多个；空 = 无标签
 comment: 用自然语言改写代码   # 中文短注释，一般 ≤20 字
-agents: [codex, zcode]       # 支持的 Agent；缺省该键 = 管理域内全支持
+agents: [codex, zcode]       # 支持的 Agent；缺省该键 = 技能可见管理域内全支持（shared 为两域全支持）
 oses: [macos, linux]         # 支持的 OS；缺省 = 全支持
 translation_source_hash: 9f2a…   # 软件已知键：保存译文时记录的原文内容 SHA-256
 ```
@@ -241,16 +243,18 @@ registered_at: 2026-10-15
 ```bash
 # 查询与阅读
 skill-manager skill list [--domain code|lobster] [--query <text>] [--category <c>|--uncategorized] [--tag <t>…] [--no-tag]
-skill-manager skill get <domain>/<name>
-skill-manager skill read <domain>/<name> [--lang zh|orig]
+skill-manager skill get <ref>            # <ref> = <code|lobster|shared>/<name>
+skill-manager skill read <ref> [--lang zh|orig]
 
 # 管理资料
 skill-manager skill set <ref> [--comment <text>] [--tags <csv>] [--agents all|none|<csv>] [--oses all|none|<csv>]
 skill-manager skill tag add|detach <ref>… --tags <csv>
 skill-manager skill tag rename <old> <new> | skill-manager skill tag remove <tag>
 skill-manager skill move <ref> (--category <c> | --uncategorized)
+skill-manager skill share <ref>
+skill-manager skill unshare <ref> --to <code|lobster>
 skill-manager skill archive add <ref>…
-skill-manager skill archive list [--domain code|lobster]
+skill-manager skill archive list [--domain code|lobster|shared]
 skill-manager skill archive restore <ref>…
 skill-manager skill archive delete <ref>…
 skill-manager skill translation set <ref> (--file <path> | --stdin)
@@ -258,10 +262,10 @@ skill-manager skill overlay set <ref> --path <relative-path> (--file <path> | --
 
 # 上游
 skill-manager skill preview <repo-url> [--ref <branch-or-tag>]
-skill-manager skill import <repo-url> --domain <domain> --skills <subpath,…> [--ref <ref>] [--category <c>|--uncategorized]
+skill-manager skill import <repo-url> --domain <code|lobster|shared> --skills <subpath,…> [--ref <ref>] [--category <c>|--uncategorized]
 skill-manager skill check (<ref> | --repo <url> | --all)
 skill-manager skill update <ref> [--to <commit-oid>]
-skill-manager skill update-repo <repo-url> [--include-new <subpath,…> --domain <domain>]
+skill-manager skill update-repo <repo-url> [--include-new <subpath,…> --domain <code|lobster|shared>]
 skill-manager skill skip|unskip <ref> | skill-manager skill skipped
 
 # 部署与同步

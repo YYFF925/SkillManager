@@ -256,6 +256,33 @@ impl StateStore {
         Ok(())
     }
 
+    /// 迁移本机状态中某个技能的所属域（升级为共享或取消共享时使用，事务内原子执行）。
+    pub fn migrate_skill_domain(
+        &self,
+        from: crate::domain::Domain,
+        to: crate::domain::Domain,
+        name: &str,
+    ) -> Result<()> {
+        if from == to {
+            return Ok(());
+        }
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
+            "UPDATE deployments SET domain = ?2 WHERE domain = ?1 AND lower(name) = lower(?3)",
+            params![from.as_str(), to.as_str(), name],
+        )?;
+        tx.execute(
+            "UPDATE hermes_enables SET domain = ?2 WHERE domain = ?1 AND lower(name) = lower(?3)",
+            params![from.as_str(), to.as_str(), name],
+        )?;
+        tx.execute(
+            "UPDATE upstream_checks SET domain = ?2 WHERE domain = ?1 AND lower(name) = lower(?3)",
+            params![from.as_str(), to.as_str(), name],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// 设置或清除指令分发目标。
     pub fn set_agent_instructions_target(&self, key: &str, path: Option<&str>) -> Result<()> {
         self.conn.execute(

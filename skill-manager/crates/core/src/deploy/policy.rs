@@ -37,9 +37,9 @@ pub enum Admission {
     Unsupported(String),
 }
 
-/// 管理域边界：编码库技能不得直接部署给龙虾 Agent，反之亦然（不可由支持声明绕过）。
+/// 管理域边界：编码库技能不得直接部署给龙虾 Agent，反之亦然（不可由支持声明绕过）；共享技能可在两域部署。
 pub fn check_domain(skill_domain: Domain, target_domain: Domain, target: &Target) -> Result<()> {
-    if skill_domain == target_domain {
+    if skill_domain.visible_in(target_domain) {
         return Ok(());
     }
     Err(CoreError::other(format!(
@@ -127,6 +127,7 @@ mod tests {
             translation_stale: false,
             manager_error: None,
             presets: Vec::new(),
+            presets_by_domain: Default::default(),
         }
     }
 

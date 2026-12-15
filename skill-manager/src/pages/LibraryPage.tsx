@@ -21,6 +21,7 @@ import {
   RefreshCw,
   Rocket,
   Search,
+  Share2,
   Square,
   Trash2,
   Upload,
@@ -38,7 +39,9 @@ import {
   listPresets,
   moveSkill,
   renameCategory,
+  skillShare,
   skillTask,
+  skillUnshare,
   syncPull,
   type CheckReportView,
   type AgentView,
@@ -52,7 +55,7 @@ import {
 } from "../services/client";
 import { osLabel, unsupportedDeployReason, unsupportedOs } from "../lib/support";
 import { useUpstream } from "../lib/upstream";
-import { targetLabel } from "../lib/targets";
+import { targetBelongsToDomain, targetLabel } from "../lib/targets";
 import { QuickDeploy } from "../components/QuickDeploy";
 import { TagChip } from "../components/TagChip";
 import { SkillDetail } from "../components/SkillDetail";
@@ -71,7 +74,7 @@ import { FilterMenu } from "../components/FilterMenu";
 import { CategoryRail, CATEGORY_UNCATEGORIZED } from "../components/CategoryRail";
 import { toggleTagSelection, pruneSelectedTags, type TagMode } from "../lib/tagFilter";
 import { TaskDialog } from "../components/TaskDialog";
-import { Badge, Button, ConfirmDialog, Notice, Segmented } from "../components/ui";
+import { Badge, Button, ConfirmDialog, Dialog, Field, Notice, Segmented } from "../components/ui";
 
 /** 分类栏/标签栏的特殊取值：与 core 的“未分类”“无标签”筛选对应。 */
 const UNCATEGORIZED = CATEGORY_UNCATEGORIZED;
@@ -170,6 +173,9 @@ export function LibraryPage({
   const [importOpen, setImportOpen] = useState(false);
   const [upstreamOpen, setUpstreamOpen] = useState(false);
   const [copyTarget, setCopyTarget] = useState<SkillSummary | null>(null);
+  const [shareTarget, setShareTarget] = useState<SkillSummary | null>(null);
+  const [unshareTarget, setUnshareTarget] = useState<SkillSummary | null>(null);
+  const [unshareTo, setUnshareTo] = useState<Domain>(domain);
   const [singleSkill, setSingleSkill] = useState<SkillCheckView | null>(null);
   const [syncing, setSyncing] = useState(false);
   /** 生成维护任务的目标技能（单项或多选）。 */
@@ -302,12 +308,15 @@ export function LibraryPage({
   const deployedTargets = useMemo(() => {
     const map = new Map<string, Set<string>>();
     for (const record of records) {
+      if (!targetBelongsToDomain(record.target, domain, agents)) {
+        continue;
+      }
       const set = map.get(record.skill) ?? new Set<string>();
       set.add(record.target);
       map.set(record.skill, set);
     }
     return map;
-  }, [records]);
+  }, [records, domain, agents]);
 
   const skills = useMemo(() => {
     const base = filtered?.skills ?? [];
@@ -325,21 +334,27 @@ export function LibraryPage({
     });
   }, [filtered, deployFilter, deployedTargets, os]);
   const deployedOptions = useMemo(() => [...new Set(records
-    .filter((record) => record.skill.startsWith(`${domain}/`))
-    .map((record) => record.target))], [records, domain]);
+    .filter(
+      (record) =>
+        (record.skill.startsWith(`${domain}/`) || record.skill.startsWith("shared/")) &&
+        targetBelongsToDomain(record.target, domain, agents),
+    )
+    .map((record) => record.target))], [records, domain, agents]);
   const tagCandidates = useMemo(() => filtered?.tag_candidates ?? [], [filtered]);
 
   // 上游状态：仅展示 core 检查报告，卡片与工具栏据此表达“有更新/新增”。
   const updateCount = useMemo(
     () =>
       (upstream.report?.skills ?? [])
-        .filter((item) => item.skill.startsWith(`${domain}/`))
+        .filter((item) => item.skill.startsWith(`${domain}/`) || item.skill.startsWith("shared/"))
         .filter(skillHasChange).length,
     [upstream.report, domain],
   );
   const candidateCount = useMemo(
     () =>
-      (upstream.report?.candidates ?? []).filter((item) => item.domain === domain).length,
+      (upstream.report?.candidates ?? []).filter(
+        (item) => item.domain === domain || item.domain === "shared",
+      ).length,
     [upstream.report, domain],
   );
   function checkOf(reference: string): SkillCheckView | undefined {
@@ -594,6 +609,55 @@ export function LibraryPage({
       setError(String(err));
     } finally {
       setCopyTarget(null);
+    }
+  }
+
+  async function confirmShare() {
+    const target = shareTarget;
+    setShareTarget(null);
+    if (!target) {
+      return;
+    }
+    const oldRef = referenceOf(target);
+    try {
+      const created = await skillShare(oldRef);
+      const nextRef = referenceOf(created);
+      if (detail === oldRef) {
+        setDetail(nextRef);
+      }
+      setNotice(`已升级为共享技能：${nextRef}（同时出现在技能库与龙虾技能库）。`);
+      setError(null);
+      setVersion((value) => value + 1);
+      void syncDeployments();
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  async function confirmUnshare() {
+    const target = unshareTarget;
+    const to = unshareTo;
+    setUnshareTarget(null);
+    if (!target) {
+      return;
+    }
+    const oldRef = referenceOf(target);
+    try {
+      const result = await skillUnshare(oldRef, to);
+      const nextRef = referenceOf(result.skill);
+      if (detail === oldRef) {
+        setDetail(result.skill.domain === domain ? nextRef : null);
+      }
+      const cleanupNote =
+        result.cleanup.length > 0 ? `，已清理另一域受管副本 ${result.cleanup.length} 项` : "";
+      setNotice(
+        `已取消共享，现仅归属${to === "code" ? "编码" : "龙虾"}库：${nextRef}${cleanupNote}。`,
+      );
+      setError(null);
+      setVersion((value) => value + 1);
+      void syncDeployments();
+    } catch (err) {
+      setError(String(err));
     }
   }
 
@@ -911,6 +975,14 @@ export function LibraryPage({
                         （{skill.comment}）
                       </span>
                     )}
+                    {skill.domain === "shared" && (
+                      <Badge
+                        tone="blue"
+                        title="两库共享（唯一真值，同时出现在技能库与龙虾技能库）"
+                      >
+                        共享
+                      </Badge>
+                    )}
                   </h3>
                   <button
                     type="button"
@@ -1017,7 +1089,12 @@ export function LibraryPage({
         </div>
       </div>
 
-      {menu && (
+      {menu && (() => {
+        const menuSkill = (all?.skills ?? []).find(
+          (item) => referenceOf(item) === menu.reference,
+        );
+        const isShared = menuSkill?.domain === "shared" || menu.reference.startsWith("shared/");
+        return (
         <div
           className="card-menu"
           role="menu"
@@ -1025,22 +1102,51 @@ export function LibraryPage({
           style={{ left: menu.left, top: menu.top }}
           onMouseDown={(event) => event.stopPropagation()}
         >
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              const skill = (all?.skills ?? []).find(
-                (item) => referenceOf(item) === menu.reference,
-              );
-              setMenu(null);
-              if (skill) {
-                setCopyTarget(skill);
-              }
-            }}
-          >
-            <Copy className="size-3.5 text-muted" strokeWidth={1.75} />
-            复制到另一库…
-          </button>
+          {isShared ? (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setMenu(null);
+                if (menuSkill) {
+                  setUnshareTo(domain);
+                  setUnshareTarget(menuSkill);
+                }
+              }}
+            >
+              <Layers className="size-3.5 text-muted" strokeWidth={1.75} />
+              取消共享…
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenu(null);
+                  if (menuSkill) {
+                    setShareTarget(menuSkill);
+                  }
+                }}
+              >
+                <Share2 className="size-3.5 text-muted" strokeWidth={1.75} />
+                升级为共享…
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenu(null);
+                  if (menuSkill) {
+                    setCopyTarget(menuSkill);
+                  }
+                }}
+              >
+                <Copy className="size-3.5 text-muted" strokeWidth={1.75} />
+                复制到另一库…
+              </button>
+            </>
+          )}
           <button
             type="button"
             role="menuitem"
@@ -1113,7 +1219,8 @@ export function LibraryPage({
             删除技能…
           </button>
         </div>
-      )}
+        );
+      })()}
 
       {detail && (
         <SkillDetail
@@ -1129,6 +1236,11 @@ export function LibraryPage({
             setError(null);
           }}
           onOpenMove={(skill) => setMoveTarget(skill)}
+          onShare={(skill) => setShareTarget(skill)}
+          onUnshare={(skill) => {
+            setUnshareTo(domain);
+            setUnshareTarget(skill);
+          }}
           onDeploy={(reference) => setDeployTarget([reference])}
           onDelete={(reference) => setDeleteTarget([reference])}
           onArchive={(reference) => setArchiveTarget([reference])}
@@ -1220,27 +1332,76 @@ export function LibraryPage({
         />
       )}
 
-      {archiveTarget && (
+      {archiveTarget && (() => {
+        const hasShared = archiveTarget.some((ref) => ref.startsWith("shared/"));
+        return (
         <ConfirmDialog
           title="归档技能"
           subtitle="归档会先从所有已安装的 Agent 卸载，再移出技能库；有本地变更的副本会中止归档。"
-          message={`将归档 ${archiveTarget.length} 项：${archiveTarget.join("、")}。还原后保留分类与标签，不自动重新部署。`}
+          message={`将归档 ${archiveTarget.length} 项：${archiveTarget.join("、")}。${hasShared ? "其中包含共享技能，将同时从编码库与龙虾库移除，并卸载编码与龙虾两域的受管部署。" : ""}还原后保留分类与标签，不自动重新部署。`}
           confirmLabel="归档"
           onCancel={() => setArchiveTarget(null)}
           onConfirm={() => void confirmArchive()}
         />
-      )}
+        );
+      })()}
 
-      {deleteTarget && (
+      {deleteTarget && (() => {
+        const hasShared = deleteTarget.some((ref) => ref.startsWith("shared/"));
+        return (
         <ConfirmDialog
           title="删除库内技能"
           subtitle="删除会一并清理受管部署；有本地变更的副本先按暂停规则处理。"
-          message={`将删除 ${deleteTarget.length} 项并清理其受管部署：${deleteTarget.join("、")}。`}
+          message={`将删除 ${deleteTarget.length} 项并清理其受管部署：${deleteTarget.join("、")}。${hasShared ? "其中包含共享技能，将同时从编码库与龙虾库移除，并清理两域的受管部署。" : ""}`}
           confirmLabel="删除"
           danger
           onCancel={() => setDeleteTarget(null)}
           onConfirm={() => void confirmDelete()}
         />
+        );
+      })()}
+
+      {shareTarget && (
+        <ConfirmDialog
+          title={`升级为共享 · ${shareTarget.name}`}
+          subtitle="把该技能移至底层 shared/ 目录，保留分类与 .manager 管理资料。"
+          message={`确认将 ${referenceOf(shareTarget)} 升级为共享技能？升级后会同时出现在「技能库」与「龙虾技能库」，编辑与上游更新仅维护一份真值。若另一库已有同名技能会被阻止。`}
+          confirmLabel="升级为共享"
+          onCancel={() => setShareTarget(null)}
+          onConfirm={() => void confirmShare()}
+        />
+      )}
+
+      {unshareTarget && (
+        <Dialog
+          title={`取消共享 · ${unshareTarget.name}`}
+          subtitle="转为单库独立技能；被放弃管理域的受管部署会被卸载，若有本地修改则中止。"
+          width="w-[460px]"
+          onClose={() => setUnshareTarget(null)}
+          footer={
+            <>
+              <span className="text-[12px] text-faint">保留库中的已有部署继续保留。</span>
+              <div className="flex gap-2.5">
+                <Button onClick={() => setUnshareTarget(null)}>取消</Button>
+                <Button kind="primary" onClick={() => void confirmUnshare()}>
+                  确认取消共享
+                </Button>
+              </div>
+            </>
+          }
+        >
+          <Field label="保留到哪个技能库">
+            <select
+              aria-label="保留到哪个技能库"
+              className="field-input"
+              value={unshareTo}
+              onChange={(event) => setUnshareTo(event.target.value as Domain)}
+            >
+              <option value="code">仅保留在编码技能库（code）</option>
+              <option value="lobster">仅保留在龙虾技能库（lobster）</option>
+            </select>
+          </Field>
+        </Dialog>
       )}
 
       {taskTargets && (

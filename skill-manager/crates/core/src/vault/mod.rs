@@ -11,6 +11,7 @@ pub mod index;
 pub mod instructions;
 pub mod manage;
 pub mod scan;
+pub mod share;
 pub mod tasks;
 pub mod watch;
 
@@ -34,4 +35,5 @@ pub use instructions::{
     InstructionsService,
 };
 pub use manage::{ensure_unique_name, locate, update_meta, ManageItem, MetaUpdate};
+pub use share::promote_to_shared;
 pub use watch::VaultWatcher;

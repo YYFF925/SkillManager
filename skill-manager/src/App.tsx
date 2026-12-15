@@ -736,7 +736,12 @@ export function App() {
           onMeta={setAgentMeta}
           onOpenInLibrary={(reference) => {
             setLibraryFocus(reference);
-            setActiveKey(reference.startsWith("lobster/") ? "library-lobster" : "library-code");
+            setActiveKey(
+              reference.startsWith("lobster/") ||
+                (reference.startsWith("shared/") && agentDomain === "lobster")
+                ? "library-lobster"
+                : "library-code",
+            );
             setCount(null);
             setSubtitle(null);
             setTitleOverride(null);

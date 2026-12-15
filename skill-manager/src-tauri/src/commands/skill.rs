@@ -296,7 +296,7 @@ pub fn skill_list(
     let mut skills: Vec<SkillSummary> = index
         .search(&search)
         .iter()
-        .map(|entry| entry.to_summary())
+        .map(|entry| entry.to_summary_for(domain))
         .collect();
     if let Some(target) = &deployed_target {
         let target = target.as_str();

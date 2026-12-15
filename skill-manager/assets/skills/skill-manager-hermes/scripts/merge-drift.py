@@ -81,7 +81,7 @@ def union_merge(base: str, other: str, keep_vault: bool) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--vault-skill", required=True,
-                    help="库内技能相对路径，如 lobster/必备/hermes-memory（或绝对路径）")
+                    help="库内技能相对路径，如 lobster/必备/hermes-memory 或 shared/通用/xxx（或绝对路径）")
     ap.add_argument("--vault-root", default=None, help="SkillManagerVault 根（不给则把 --vault-skill 当路径）")
     ap.add_argument("--deploy", required=True, help="部署副本目录，如 ~/.hermes/skills/<name>")
     ap.add_argument("--keep-vault", default="", help="replace 时取库内的文件，逗号分隔的相对路径")

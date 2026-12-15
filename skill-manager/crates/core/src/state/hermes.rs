@@ -90,6 +90,15 @@ impl StateStore {
         )?;
         Ok(affected > 0)
     }
+
+    /// 清除某个技能在所有 Hermes 档案上的启用记录（大小写不敏感）。
+    pub fn remove_all_hermes_enables_for(&self, domain: Domain, name: &str) -> Result<usize> {
+        let affected = self.connection().execute(
+            "DELETE FROM hermes_enables WHERE domain = ?1 AND lower(name) = lower(?2)",
+            rusqlite::params![domain.as_str(), name],
+        )?;
+        Ok(affected)
+    }
 }
 
 #[cfg(test)]

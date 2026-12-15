@@ -46,8 +46,13 @@ pub struct PresetFile {
 }
 
 impl PresetFile {
-    /// 加载；文件不存在按空定义。
+    /// 加载；文件不存在按空定义。预设只按编码库或龙虾库维护。
     pub fn load(root: &Path, domain: Domain) -> Result<Self> {
+        if domain == Domain::Shared {
+            return Err(CoreError::other(
+                "预设只按编码库或龙虾库维护，不单独建立共享预设",
+            ));
+        }
         let path = presets_path(root, domain);
         let items = match read_optional(&path)? {
             Some(bytes) => {

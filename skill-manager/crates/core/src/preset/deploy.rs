@@ -5,26 +5,32 @@
 //! 域边界/支持声明过滤与暂停规则。成员编辑不在此触发任何部署。
 
 use crate::deploy::apply::{DeployReport, DeploymentService};
-use crate::domain::Target;
+use crate::domain::{Domain, SkillRef, Target, names_equal};
 use crate::error::Result;
 use crate::preset::manage;
 
 impl DeploymentService<'_> {
     /// `deploy preset <domain> <preset-id> --to <target>`：按成员叠加部署到各目标。
     ///
-    /// 缺失成员按“技能不存在”逐项报告，其余成员继续。
+    /// 缺失成员按“技能不存在”逐项报告，其余成员继续；共享成员解析为 `shared/<name>`。
     pub fn deploy_preset(
         &self,
-        domain: crate::domain::Domain,
+        domain: Domain,
         preset_id: &str,
         targets: &[Target],
     ) -> Result<DeployReport> {
         let names = manage::member_names(&self.vault_root, domain, preset_id)?;
-        let references: Vec<crate::domain::SkillRef> = names
+        let index = self.index()?;
+        let references: Vec<SkillRef> = names
             .iter()
-            .map(|name| crate::domain::SkillRef {
-                domain,
-                name: name.clone(),
+            .map(|name| {
+                index
+                    .get_in_view(domain, name)
+                    .map(|entry| entry.reference())
+                    .unwrap_or_else(|| SkillRef {
+                        domain,
+                        name: name.clone(),
+                    })
             })
             .collect();
         self.deploy_to(&references, targets)
@@ -35,16 +41,29 @@ impl DeploymentService<'_> {
     /// 与普通撤销同一规则：保留库内技能；外改副本暂停并如实报告（此处不提供丢弃参数）。
     pub fn undo_preset(
         &self,
-        domain: crate::domain::Domain,
+        domain: Domain,
         preset_id: &str,
         targets: &[Target],
     ) -> Result<DeployReport> {
         let names = manage::member_names(&self.vault_root, domain, preset_id)?;
-        let references: Vec<crate::domain::SkillRef> = names
+        let index = self.index()?;
+        let deployments = self.state.deployments()?;
+        let references: Vec<SkillRef> = names
             .iter()
-            .map(|name| crate::domain::SkillRef {
-                domain,
-                name: name.clone(),
+            .map(|name| {
+                if let Some(entry) = index.get_in_view(domain, name) {
+                    return entry.reference();
+                }
+                if let Some(record) = deployments
+                    .iter()
+                    .find(|record| record.domain.visible_in(domain) && names_equal(&record.name, name))
+                {
+                    return record.reference();
+                }
+                SkillRef {
+                    domain,
+                    name: name.clone(),
+                }
             })
             .collect();
         self.undo(&references, targets, false)

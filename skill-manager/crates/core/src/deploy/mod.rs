@@ -14,6 +14,7 @@ pub use apply::{
     DeployItemView, DeployReport, DeploymentService, DeploymentStatusView,
     SkillArchiveDeleteOutcome, SkillArchiveOutcome, SkillDeleteOutcome, SkillRestoreOutcome,
 };
+pub use remove::SkillUnshareOutcome;
 pub use compose::{compose_skill, ComposedArtifact, ComposedFile};
 pub use local_skills::{LocalDeleteOutcome, LocalSkillRead, LocalSkillService, LocalSkillView};
 pub use policy::{agent_dimension, Admission, HERMES_AGENT_KEY};

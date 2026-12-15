@@ -678,6 +678,14 @@ export function PresetPage({
                               （{skill.comment}）
                             </span>
                           )}
+                          {skill.domain === "shared" && (
+                            <Badge
+                              tone="blue"
+                              title="两库共享（唯一真值，同时出现在技能库与龙虾技能库）"
+                            >
+                              共享
+                            </Badge>
+                          )}
                         </h3>
                         <MemberToggle
                           enabled={isMember}

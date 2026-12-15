@@ -170,7 +170,7 @@ impl UpstreamService<'_> {
 
         for target in targets {
             if let Some(domain) = domain {
-                if target.reference.domain != domain {
+                if !target.reference.domain.visible_in(domain) {
                     continue;
                 }
             }

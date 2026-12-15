@@ -8,7 +8,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use crate::domain::{Domain, SkillRef, names_equal};
+use crate::domain::{Domain, names_equal};
 use crate::error::{CoreError, Result};
 use crate::vault::index::SkillIndex;
 
@@ -43,7 +43,7 @@ pub fn list(root: &Path, domain: Option<Domain>) -> Result<Vec<PresetView>> {
     let index = SkillIndex::build(root)?;
     let domains: Vec<Domain> = match domain {
         Some(domain) => vec![domain],
-        None => Domain::ALL.to_vec(),
+        None => Domain::LIBRARIES.to_vec(),
     };
     let mut out = Vec::new();
     for domain in domains {
@@ -139,7 +139,7 @@ pub fn add_members(
         if name.is_empty() {
             continue;
         }
-        if index.get(&SkillRef { domain, name: name.to_string() }).is_none() {
+        if index.get_in_view(domain, name).is_none() {
             if !unknown.iter().any(|item| names_equal(item, name)) {
                 unknown.push(name.to_string());
             }
@@ -218,12 +218,7 @@ fn view(domain: Domain, preset: &Preset, index: &SkillIndex) -> PresetView {
     let mut members = Vec::with_capacity(preset.members.len());
     let mut missing = Vec::new();
     for name in &preset.members {
-        let exists = index
-            .get(&SkillRef {
-                domain,
-                name: name.clone(),
-            })
-            .is_some();
+        let exists = index.get_in_view(domain, name).is_some();
         if !exists && !missing.iter().any(|item: &String| names_equal(item, name)) {
             missing.push(name.clone());
         }

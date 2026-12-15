@@ -16,6 +16,7 @@ import {
   type Domain,
   type FetchProgress,
   type PreviewReport,
+  type SkillDomain,
 } from "../services/client";
 import { FetchProgressLine } from "./FetchProgress";
 import { Button, Dialog, Field, Notice } from "./ui";
@@ -42,10 +43,12 @@ export interface ImportDialogProps {
 export function ImportDialog({ domain, onClose, onDone }: ImportDialogProps) {
   const [repo, setRepo] = useState("");
   const [targetDomain, setTargetDomain] = useState<Domain>(domain);
+  const [isShared, setIsShared] = useState(false);
+  const effectiveDomain: SkillDomain = isShared ? "shared" : targetDomain;
   const [category, setCategory] = useState("");
   const [preview, setPreview] = useState<PreviewReport | null>(null);
   const [previewedRepo, setPreviewedRepo] = useState<string | null>(null);
-  const [previewedDomain, setPreviewedDomain] = useState<Domain | null>(null);
+  const [previewedDomain, setPreviewedDomain] = useState<SkillDomain | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [phase, setPhase] = useState<"idle" | "preview" | "import">("idle");
   const [progress, setProgress] = useState<FetchProgress | null>(null);
@@ -103,7 +106,7 @@ export function ImportDialog({ domain, onClose, onDone }: ImportDialogProps) {
 
   const trimmedRepo = repo.trim();
   const matches =
-    preview !== null && previewedRepo === trimmedRepo && previewedDomain === targetDomain;
+    preview !== null && previewedRepo === trimmedRepo && previewedDomain === effectiveDomain;
   const busy = phase !== "idle";
 
   function toggle(subpath: string) {
@@ -120,7 +123,7 @@ export function ImportDialog({ domain, onClose, onDone }: ImportDialogProps) {
       return;
     }
     const sameSource =
-      preview !== null && previewedRepo === trimmedRepo && previewedDomain === targetDomain;
+      preview !== null && previewedRepo === trimmedRepo && previewedDomain === effectiveDomain;
     cancelledRef.current = false;
     setError(null);
     setNotice(null);
@@ -132,7 +135,7 @@ export function ImportDialog({ domain, onClose, onDone }: ImportDialogProps) {
       const result = await previewRepo(trimmedRepo, undefined, id);
       setPreview(result);
       setPreviewedRepo(trimmedRepo);
-      setPreviewedDomain(targetDomain);
+      setPreviewedDomain(effectiveDomain);
       const subpaths = result.candidates.map((candidate) => candidate.subpath);
       if (sameSource) {
         setSelected((current) => current.filter((item) => subpaths.includes(item)));
@@ -177,7 +180,7 @@ export function ImportDialog({ domain, onClose, onDone }: ImportDialogProps) {
     setJob(id);
     try {
       const trimmedCategory = category.trim();
-      const result = await importSkills(trimmedRepo, targetDomain, selected, {
+      const result = await importSkills(trimmedRepo, effectiveDomain, selected, {
         category: trimmedCategory.length > 0 ? trimmedCategory : undefined,
         uncategorized: trimmedCategory.length === 0,
         jobId: id,
@@ -286,6 +289,15 @@ export function ImportDialog({ domain, onClose, onDone }: ImportDialogProps) {
               </div>
             )}
           </div>
+          <label className="mt-2.5 flex items-center gap-1.5 text-[12px] text-ink-2">
+            <input
+              type="checkbox"
+              className="selectbox"
+              checked={isShared}
+              onChange={(event) => setIsShared(event.target.checked)}
+            />
+            设为共享（同时出现在技能库与龙虾技能库）
+          </label>
         </Field>
         <Field label="分类目录（最多一级）">
           <input
