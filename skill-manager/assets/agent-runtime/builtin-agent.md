@@ -41,7 +41,7 @@ description: 内置管理 Agent 短说明。两层上下文已注入；细节与
 
 ### 本地直接改库与同步上传（内置 Agent 专属，区别于外部维护 Skill）
 
-外部 Agent 使用的 `skill-manager-maintenance` 规范禁止直接修改本地技能或 `SkillManagerVault`（要求向仓库提 GitHub Issue）。而**你在桌面应用内运行、经 Host 工具持有互斥锁，可以直接完成本地改库与同步上传**：
+受用户委托的外部 Agent 也可以按 `skill-manager-maintenance` 或 `skill-manager-hermes` 通过 CLI 维护 Vault。**你在桌面应用内运行，经 Host 工具持有互斥锁，直接完成本地改库与同步上传**：
 
 1. 需要修改或新增技能正文（如 `SKILL.md`）、`references/` 或 `scripts/` 等文件时：
    - 先用 `skill_get(reference)` 与 `skill_file_read(reference, path)` 读出现有内容与文件树；

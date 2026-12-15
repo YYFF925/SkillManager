@@ -42,4 +42,4 @@ skill-manager --help
 skill-manager host status
 ```
 
-云电脑或不方便开窗口时，把安装说明交给该机已有的编码 Agent：仓库内 `skill-manager/assets/skills/skill-manager-install/`（与日常维护用的配套维护 Skill 不是同一份）。
+云电脑或不方便开窗口时，把安装说明交给该机已有的编码 Agent：仓库内 `skill-manager/assets/skills/skill-manager-maintenance/references/install.md`（已并入编码侧配套维护 Skill 的按需参考资料）。

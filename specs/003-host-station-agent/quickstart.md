@@ -28,7 +28,7 @@ skill-manager --state-dir <state-a> host install-service
 
 期望：当前用户开机项已写入（macOS launchd / Linux systemd --user / Windows 登录项或等价）。不必真重启机器。`host uninstall-service` 能清掉该项。
 
-安装 Skill：把 `skill-manager-install` 交给该机已有编码 Agent，按其步骤 clone、serve、pair。期望与手工命令结果相同，且不改写配套维护 Skill。
+安装接入：把 `skill-manager-maintenance` 的 `references/install.md` 交给该机已有编码 Agent，按其步骤 clone、serve、pair。期望与手工命令结果相同，且不改写配套维护 Skill。
 
 ## 2. 管理站切换设备（US2）
 
@@ -95,6 +95,6 @@ skill-manager --state-dir <state-a> host pair --station <url> --code <code> --na
 | 管理站不可用时桌面改库（SC-005） | 代码路径：桌面内嵌 Host，station crate 不在桌面依赖链；**真机未取证** |
 | 002 CLI Host 在场/不在场回归 | **未取证**本轮未对着真实 Vault 跑 list/set/deploy |
 
-安装 Skill 源：`skill-manager/assets/skills/skill-manager-install/`。内置管理说明：`skill-manager/assets/skills/skill-manager-builtin-agent/`（不入库）。
+安装接入资料：`skill-manager/assets/skills/skill-manager-maintenance/references/install.md`。内置管理说明：`skill-manager/assets/agent-runtime/builtin-agent.md`（不入库）。
 
 术语与 ADR 0002 / GLOSSARY 对照：无新名，不改术语。

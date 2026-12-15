@@ -72,9 +72,9 @@
 - **Rationale**: FR-012；设计层工作流。
 - **Alternatives**: 为远程另写一套页面（被拒：两套规则）；在浏览器里用 `<input type=file>` 选路径（被拒：那是笔记本磁盘）。
 
-### D12 安装 Skill 与配套维护 Skill 分源
+### D12 安装接入资料归入编码侧维护 Skill（2026-12-15 修订）
 
-- **Decision**: 新技能源放 `skill-manager/assets/skills/skill-manager-install/`，入库方式与配套维护 Skill 相同（本仓库为普通上游）。内容：clone/Host/服务/对接；以及登录任意 ACP 兼容 CLI、登记清单外 CLI。不把维护规范抄进安装 Skill。
+- **Decision**: 新技能源放 `skill-manager/assets/skills/skill-manager-maintenance/references/install.md`，作为 maintenance 的按需参考交付，不独立作为候选。内容：clone/Host/服务/对接；以及登录任意 ACP 兼容 CLI、登记清单外 CLI。仅在安装任务时读取，不把日常维护内容塞进接入步骤。
 - **Rationale**: FR-005。
 - **Alternatives**: 扩写现有维护 Skill（被拒：职责混在「管库」与「把软件装到新机器」）。
 
@@ -86,14 +86,14 @@
 
 ### D14 主动查询走 ACP 工具接现有 CLI；短说明 Skill 只讲规则；不另做用户向 MCP 产品
 
-- **Decision**: 快照推送不够时，Agent 用 ACP 工具拉取（读正文、列待更新、查部署等），工具 = 经 Host 转发的 002 JSON CLI（含现有 `translation_stale` 等字段）。向真 CLI 声明这些工具必须走 ACP `session/new.mcpServers`（stdio + JSON Schema），不能只塞进 `initialize`。**不为对话新增 002 筛选开关。** Host 注入与安装 Skill、配套维护 Skill 分开的 `skill-manager-builtin-agent` 短说明，不把维护 Skill 的「每次询问上传」套进来。不另做给 GUI/用户用的 MCP 网关；stdio MCP 只是 ACP 声明 Host 工具的协议通道。
+- **Decision**: 快照推送不够时，Agent 用 ACP 工具拉取（读正文、列待更新、查部署等），工具 = 经 Host 转发的 002 JSON CLI（含现有 `translation_stale` 等字段）。向真 CLI 声明这些工具必须走 ACP `session/new.mcpServers`（stdio + JSON Schema），不能只塞进 `initialize`。**不为对话新增 002 筛选开关。** Host 注入与安装 Skill、配套维护 Skill 分开的 `skill-manager-builtin-agent` 短说明，与外部管理 Skill 一样按当前用户任务授权上传，不逐步确认。不另做给 GUI/用户用的 MCP 网关；stdio MCP 只是 ACP 声明 Host 工具的协议通道。
 - **Rationale**: 真 CLI 只认协议里的 mcpServers / MCP tools/list。查询能力要有；配套维护 Skill 面向外部编码 Agent，规则与内置路径冲突。`skill list` JSON 已能表达译文时效，不必为 003 改 002 命令表。
 - **Alternatives**: 只靠快照、不准再查（被拒：不可能把全部正文放进每条消息）；只把 descriptors 塞进 initialize（被拒：真 CLI 调不到）；把维护 Skill 原文塞给内置 Agent（被拒：FR-020 与 FR-038 不同）；新增 `--translation-stale` 一类 002 flag（被拒：现有 JSON 字段足够，003 不重写 002 契约）。
 
 ### D15 注入路径、快照边界、取消与模型外发（查漏补缺）
 
 - **Decision**:
-  1. `skill-manager-builtin-agent` 是应用资产，由 Host 注入到 **当前所用 CLI 会搜索的 skills 目录**（OpenCode：`$OPENCODE_CONFIG_DIR/skills/`，目录由 Host 本机 `state-dir/agent-runtime/opencode-config` 提供）；若该 CLI 无此目录，改为 ACP 初始化文本并写入每条 `session/prompt` 前缀。**不入库**、不出现在用户技能列表、不可部署。与安装 Skill（按普通上游入库）不同。
+  1. `skill-manager-builtin-agent` 是应用资产，由 Host 注入到 **当前所用 CLI 会搜索的 skills 目录**（OpenCode：`$OPENCODE_CONFIG_DIR/skills/`，目录由 Host 本机 `state-dir/agent-runtime/opencode-config` 提供）；若该 CLI 无此目录，改为 ACP 初始化文本并写入每条 `session/prompt` 前缀。**不入库**、不出现在用户技能列表、不可部署。安装接入已并入 maintenance 参考；内置说明编入二进制后按 ACP 宿主注入。
   2. 探测清单须记录引导宿主的注入路径（或「无目录、走初始化文本」）；清单外 CLI 默认走初始化文本，除非用户另指定。
   3. 快照与工具结果会进入**当前所用 CLI 所连接的模型**（任意第三方，由该 CLI 决定）；第一版不脱敏。Agent 只看见**当前 Host**，看不见其它设备的库。
   4. 用户可取消进行中的对话任务；取消后不得写成成功，也不得继续写库。

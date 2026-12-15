@@ -516,3 +516,9 @@ Foundational → US10（环境；托盘检查依赖 US4/US5，容量依赖 US1�
 - [X] T157 [US1] CLI / Host / Tauri：接入 `skill share` / `skill unshare` 与 Host `skill_share` / `skill_unshare` 命令及 Agent 工具奇偶校验；CLI / Host / Tauri 的 `skill_list` 统一使用 `to_summary_for(domain)` 按库视图装配预设列表。
 - [X] T158 [US1] 原型与前端：`specs/001-skill-management-prototype/ui-prototype/` 与 React 页面/弹窗（`LibraryPage`、`SkillDetail`、`ManagerEditor`、`DeploymentStatus`、`ImportDialog`、`ArchiveDialog`、`UpstreamDialog`、`AgentPage`、`PresetPage`、`HermesPage`、`App`）接入蓝色「共享」角标、升级/取消共享交互、导入「设为共享」勾选项、按库筛选部署目标以及归档/删除双库警告。
 - [X] T159 [US1] 同步 `GLOSSARY.md`、`docs/requirements.md`、`specs/002-skill-management/` 与配套维护 Skill；新增 Rust 集成测试与 Vitest 前端测试并完成构建与测试验证。
+
+## 配套管理技能与隐藏来源修订（2026-12-15）
+
+- [X] T160 对外技能收敛为 maintenance / hermes，安装接入并入 maintenance 参考；移除只读提 Issue 约束，受委托的外部 Agent 经 CLI 维护 Vault 原件、验证并按授权部署/上传；删除过时的部署副本自动回流合并脚本。维护任务解析实际已入库管理技能，支持仅有 Hermes 版。per FR-020/038/051。
+- [X] T161 来源发现跳过任意深度点开头目录，包括 `.agent`、`.agents`、`.cursor` 和隐藏目录自身技能；预览、显式入库与新增发现共用边界，保留已选技能内部隐藏资料。本机目标浏览不变。per FR-058、SC-009。
+- [X] T162 完成真实 Git 来源回归、应用资产候选检查、CLI 入库/文件写入实跑、技能格式与链接检查、维护任务原型重导、前端测试/构建及相关 Rust 测试；记录全量核心测试的既有 Windows 限制，不冒充全套通过。见 quickstart.md 本轮入口与 checklists/m6-report.md。per T160/161。

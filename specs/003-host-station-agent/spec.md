@@ -90,7 +90,7 @@
 4. **Given** 用户勾选若干技能，**When** 说「把选中的这些部署到某某目标」，**Then** 仅这些技能被部署；局部失败时分别说明成功与未完成项。
 5. **Given** Agent 正在处理技能 A，**When** 用户切到技能 B 再发「完善这个技能的注释」，**Then** 进行中的任务仍针对 A，新指令针对 B。
 6. **Given** 用户要求删除某技能或直接修改库内技能文件，**When** 内置管理 Agent 准备执行，**Then** Agent 直接执行（含 `skill_file_write`/`skill_file_remove`、`deploy_sync` 与 `sync_push`），不要求用户再去图形界面点确认；改注释、分类、标签、普通部署与远端 push 不逐步确认。
-7. **Given** 远程网页或内置管理 Agent 保存了库内修改，**When** 上传自己的 SkillManagerVault，**Then** 远程网页沿用 GUI 自动上传授权，内置管理 Agent 可直接调用 `sync_push`，不逐步弹出确认。外部编码 Agent 遵循 `skill-manager-maintenance` 时禁止直接改库或 `sync push`，改为向 `SkillManagerVault` GitHub 仓库提交完整 Issue。
+7. **Given** 远程网页或内置管理 Agent 保存了库内修改，**When** 上传自己的 SkillManagerVault，**Then** 远程网页沿用 GUI 自动上传授权，内置管理 Agent 可直接调用 `sync_push`，不逐步弹出确认。外部 Agent 按 maintenance / hermes 管理 Skill 可经 CLI 修改 Vault 原件并按当前维护任务授权上传，不直接修改受管副本。
 8. **Given** 用户没有在对话里下任务，**When** Host 空闲，**Then** 内置管理 Agent 不巡检、不自动采用上游、不自动入库、不自动安装工具、不无人值守 push。既有定时上游检查、库拉取与工具版本检查仍按 002 由 Host 后台执行。
 9. **Given** 本机还没有钉死的默认管理 CLI，**When** 用户打开管理对话，**Then** 界面说明默认是 OpenCode，并提供「安装 OpenCode」与「打开登录」；不得只报「未检测到 CLI」就停，也不得扫描 claude / codex / hermes 等 PATH 名字来凑一台。安装写到该机 Host 目录，不打进 Skill Manager 安装包。登录在本机该 CLI 完成，密钥不进 Host / Vault / 管理站。装好后钉进 `agent_runtime`，之后对话不再重探清单。用户覆盖其它 ACP CLI 仍可用 `host agent-cli --bin`。
 10. **Given** 用户结束或再次打开对话，**When** 查看历史，**Then** 对话留在该机 Host 的本机状态中，不进入 SkillManagerVault，也不随库同步到其它电脑。
@@ -144,7 +144,7 @@
 - **FR-015**: 内置管理 Agent 必须能完成与当前图形界面同类的管理动作（002 已有业务，含组合多步）。用户不必了解命令或参数。对话上下文必须由软件自动提供且**足够办事**，不得要求用户截图、复制错误或手工点名对象才能开始。上下文分两层，由 Host 在发消息时从 **core** 组装（不另做第二份技能库，不采信浏览器拼好的详情）：
   1. **全局上下文**：当前这台 Host 已掌握的库级与本机状态事实（看不到其它设备的库）。形态为**摘要、计数与引用**，不含文件正文。举例（非穷尽）：有哪些技能、所属管理域、分类与标签、上游待更新、可入库的新增、译文待更新、各技能已部署到哪些目标、当前失败与冲突（拉取冲突路径、最近一次命令原文错误）；以及 GUI 当时能列出的预设、Hermes 档案、工具资料、本机 Agent 目录等摘要。
   2. **当前界面上下文**：用户正在看的页面与对象。客户端只上报页面与选中引用；详情（注释、分类、标签、支持声明、文件树、上游、部署位置等）由 Host 按引用从 core 补齐。缺省指示语（「这个」「这些」）只解析这一层。
-  任务在发出时钉死当时两层快照；之后切页只影响新指令的界面层。不得把整库正文塞进每一条消息；摘要与引用足够定位时，细节由 Agent **主动**经 Host 暴露的 ACP 工具读取与维护（工具 = 现有 JSON CLI 及直接文件读写删能力 `skill_file_read`/`skill_file_write`/`skill_file_remove`，含 `skill list`/`get`/`read`/`check` 等已有字段与命令，**不为对话新增 002 筛选开关**；向 CLI 声明走 `session/new.mcpServers`，带 inputSchema，不是把清单塞进 initialize）。Host 须向该 CLI 注入与外部维护 Skill、安装 Skill 分开的内置管理说明：写入该 CLI 会搜索的 skills 目录，若无此目录则写入 ACP 初始化文本。该说明**不得入库**到用户 SkillManagerVault，不得出现在用户技能列表。不得把外部维护 Skill 的“只读提 Issue”限制套到内置管理 Agent 身上——内置管理 Agent 保留本地直接改库（含 `skill_file_write`/`skill_file_remove`）、`deploy_sync` 与 `sync_push` 能力。同一 Host 对话复用 ACP session 并回灌历史。CLI 自带 bash/edit 不得绕过 Host 锁；删除技能直接执行。
+  任务在发出时钉死当时两层快照；之后切页只影响新指令的界面层。不得把整库正文塞进每一条消息；摘要与引用足够定位时，细节由 Agent **主动**经 Host 暴露的 ACP 工具读取与维护（工具 = 现有 JSON CLI 及直接文件读写删能力 `skill_file_read`/`skill_file_write`/`skill_file_remove`，含 `skill list`/`get`/`read`/`check` 等已有字段与命令，**不为对话新增 002 筛选开关**；向 CLI 声明走 `session/new.mcpServers`，带 inputSchema，不是把清单塞进 initialize）。Host 须向该 CLI 注入独立的内置管理说明（源为 `assets/agent-runtime/builtin-agent.md`，编入 Host，不是可入库技能；安装接入并入 maintenance 参考资料）：写入该 CLI 会搜索的 skills 目录，若无此目录则写入 ACP 初始化文本。该说明**不得入库**到用户 SkillManagerVault，不得出现在用户技能列表。外部 Agent 经 CLI、内置 Agent 经 Host 工具，共同遵守 Vault 唯一真值边界；内置管理 Agent 保留本地直接改库（含 `skill_file_write`/`skill_file_remove`）、`deploy_sync` 与 `sync_push` 能力。同一 Host 对话复用 ACP session 并回灌历史。CLI 自带 bash/edit 不得绕过 Host 锁；删除技能直接执行。
 - **FR-016**: 内置管理 Agent 只响应对话中用户发起的任务。不得在无人指令时主动巡检、采用上游、入库、安装升级或 push。002 已规定的定时上游检查、库拉取与工具版本检查仍由 Host 后台执行，与对话无关。
 - **FR-017**: 内置管理对话的**默认 ACP CLI 钉死为 OpenCode**。Host 按顺序解析：环境变量 `SKILL_MANAGER_AGENT_CLI` → 用户登记的 `agent_runtime` → 本机已由软件安装的 OpenCode → PATH 上名为 `opencode` 的默认命令（**只认这一个名字**，不扫描厂商清单）。都没有时，对话与 `host agent-cli` 必须提供软件内安装（`host agent-cli --install` / `POST /agent/runtime/install`）和登录引导（`host agent-cli --login` / `POST /agent/runtime/login`），不得把「本机没有已登录 CLI」当成跳过条件或甩给用户自己先装。不得把第三方工具打进 Skill Manager 安装包。用户仍可把其它 ACP 兼容 CLI 登记为当前宿主（路径 + ACP 参数）。该 CLI 的认证与模型密钥不得存入管理站，也不得写入 Host 本机状态表或 Vault。设备密钥与对话历史不得写入 Vault。管理站只保存管理员密码哈希、TOTP 密钥、恢复码哈希与设备密钥哈希。可用模型由当前 CLI 经 ACP 提供；对话面板须展示当前模型并允许选择，不得在 Skill Manager 另存 API Key。
 - **FR-018**: 对话历史必须保存在该机 Host 的本机状态中，不得写入 SkillManagerVault，不得随库同步到其它电脑。
@@ -152,7 +152,7 @@
 - **FR-020**: 上传授权分三条路径，不得混用：
   1. 本机或远程**图形界面**保存后的上传：沿用 002 的 GUI 一次性自动上传授权（`git_auto_push`）；远程网页算 GUI，可以打开该授权；不改为每个 push 弹窗。
   2. **内置管理 Agent**：可直接修改本地技能文件（`skill_file_write`/`skill_file_remove`）并刷新部署（`deploy_sync`），用户要求上传或任务需上传时直接 `sync_push`，不逐步确认，也不因未开 `git_auto_push` 失败。Agent 与 CLI 均可写 `git_auto_push`。
-  3. **外部编码 Agent**（`skill-manager-maintenance`）：**禁止**直接修改本地技能库或受管副本，也禁止 `sync push`；统一通过只读诊断定位问题，并向 `SkillManagerVault` GitHub 仓库提交包含问题详情、环境/场景与建议修改位置的完整 Issue，由上游解决后各机 `sync pull` 同步。
+  3. **外部 Agent**（`skill-manager-maintenance` / `skill-manager-hermes`）：可通过 CLI 维护 Vault 原件和资料、验证并刷新已有部署。用户委托按管理 Skill 完成维护时，收尾包含 `sync push`，不逐步确认；仅诊断、分析或起草不因此获得修改或上传授权。用户明确不上传时跳过。禁止直接编辑受管副本或自动回流副本改动，不要求先提 Issue。
 - **FR-021**: 不提供专用冲突合并界面，也不提供「保留本地/远端/双方」流程（002 FR-039 的界面形态不改）。有内置管理 Agent 可用时，库同步（Git 拉取）发生冲突暂停后必须把 Host 已知事实交给当前对话，由用户在对话里裁决，不得再把「把现场复制给外部 Agent」当作继续方式。主动维护、跨设备总览、多人账号、唤醒休眠电脑、管理站自行申请证书，均不纳入。
 - **FR-022**: 信息展示必须区分已知事实、待确认状态和执行结果。下列情形均不得表达为已经改库或已经同步成功：未检查、检查失败、管理命令行未登录模型、任务已生成但尚未执行、破坏性确认未完成、自动上传授权未打开、任务已被取消、工具调用失败。
 - **FR-023**: 用户必须能取消进行中的内置管理 Agent 任务。取消后该任务停止继续写库，不得表达为成功；已发出任务仍以发出时钉死的对象为准，取消只停止继续执行。
@@ -166,7 +166,7 @@
 - **管理员会话**: 单一操作者的登录；保持时长可配置；破坏性确认绑在具体会话上。
 - **内置管理 Agent 任务**: 一次对话指令及其钉死的两层上下文快照（全局 + 当前界面）、进度与结果。历史留在该机本机状态。
 - **操作计划**: 图形界面删除或覆盖前必须确认的对象与后果说明；CLI / Agent 不走此闸。
-- **安装 Skill**: 指导新机器上已有编码 Agent 接入 Host 与 Vault 的技能；与配套维护 Skill 分开。
+- **安装接入资料**: 编码侧 `skill-manager-maintenance/references/install.md`，指导新机器接入 Host 与 Vault；不再是独立技能。
 - **内置管理说明**: Host 注入到所用 CLI 的短规则说明；不是用户库内技能，也不替代查询工具。
 
 ## Success Criteria *(mandatory)*

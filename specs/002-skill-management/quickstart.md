@@ -101,10 +101,10 @@
 | 5.12 | 分别调整预设间顺序、某预设内成员顺序，使用 GUI 及 `preset reorder-members <domain> <id> --order <name,...>`，另一机拉取 | 两种显示顺序均共享；成员排序只改变数组顺序，不增减成员、不动目录、不改变已有部署（FR-025） |
 | 5.13 | 为一个技能和多个技能分别生成 `skill task <ref>... --requirement <text>` | 所选技能上下文完整且可定位；保留用户要求、库/技能路径、管理资料概况与已有部署，规范只引用维护 Skill；生成不改库/部署/上传（FR-051） |
 
-### 5.10 固定来源与实际命令（配套维护 Skill）
+### 5.10 固定来源与实际命令（配套管理 Skill）
 
 配套维护 Skill 的源文件维护在本项目仓库 `skill-manager/assets/skills/skill-manager-maintenance/`（技能目录名即技能名
-`skill-manager-maintenance`）。按 D9/FR-051，它作为**普通上游技能**入库：本项目推送用户 GitHub 远端后，
+`skill-manager-maintenance`）；Hermes 技能助手的对应入口是 `skill-manager/assets/skills/skill-manager-hermes/`，按 lobster 域选择入库。安装接入资料已并入 maintenance 的 `references/install.md`，内置说明编入 Host，不作为第三个来源技能。按 D9/FR-051，它作为**普通上游技能**入库：本项目推送用户 GitHub 远端后，
 以该项目远端为上游仓库、以 `skill-manager/assets/skills/skill-manager-maintenance` 为来源子路径入库。
 
 本项目公开上游为 `https://github.com/YYFF925/SkillManager.git`。2026-11-08 起开发推送只维护 GitHub `github`，不再推 Gitea `origin`。
@@ -123,7 +123,7 @@ skill-manager skill update code/skill-manager-maintenance
 
 - 入库后来源记录 `source.yaml` 的 `repo` 指向本项目远端、`subpath` 为上述子路径、`version` 为采用提交；
   后续更新走既有 `skill check` / `skill update`，不新增专用分发或升级机制。
-- 技能**未入库**时，软件生成的维护任务如实显示“配套维护 Skill：未入库”，不编造库内路径。
+- 任务优先引用 maintenance 的真实路径，仅入库 Hermes 版时引用它；两者均未入库时如实显示“配套维护 Skill：未入库”，不编造库内路径。
 - 机制验证（非 Gitea 发布验收）：以**临时本地 Git 仓库**（内容复制自本项目该目录）作为普通上游，
   完整执行 `preview → import → 推进上游新版本 → check（只展示）→ update（显式采用）`，
   来源记录与采用版本推进均正确，任务书引用路径可解析。证据见 m5 报告 5.10 与汇报。
@@ -222,3 +222,15 @@ skill-manager skill update code/skill-manager-maintenance
 - M1~M3 的 CLI 场景（1.4~1.8、2.x 命令部分、3.x）纳入集成测试（`tests/`，cargo test 驱动 CLI 断言 JSON 输出与文件系统结果）；
 - GUI 交互、真实 Agent 目录效果、双机模拟、大仓库实测为人工执行项，按上表逐条记录证据（截图/命令输出）；
 - 每期核对表格式：`场景号 | 预期 | 实际 | 结论（通过/未过+偏差说明）`，存于本目录 `checklists/m<N>-report.md`。
+
+## 配套管理技能与隐藏来源回归（2026-12-15）
+
+对应 002 FR-020/038/051/058 与 003 FR-015/020。
+
+- `cargo test -p skill-manager-core --test source_discovery`：临时真实 Git 来源覆盖隐藏目录预览、显式入库拒绝、后续新增排除、默认分类与技能内部 `.manager` / 隐藏辅助文件保留；应用资产只暴露 maintenance / hermes 两个技能。
+- `cargo test -p skill-manager-core --lib upstream::discover`、`--lib vault::tasks`、`--lib toolcenter::tasks`：候选边界、CLI 维护任务、Hermes 单独入库时路径解析。
+- `cargo test -p skill-manager-host builtin_`：内置说明编入二进制并注入宿主，内容与初始化文本一致。
+- 两份技能分别运行 skill-creator 的 `quick_validate.py`，检查内部相对链接可解析；不依赖另一份技能已安装。
+- `npm test`、`npm run build`；重导 `38-maintenance-task`，确认文案允许通过 CLI 改 Vault 原件。
+
+本轮使用开发构建和隔离临时库验证，不代表已构建或发布新安装包。实际结果与全量测试限制见 `checklists/m6-report.md` 本轮记录。

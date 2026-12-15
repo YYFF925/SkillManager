@@ -130,19 +130,22 @@ const ALLOWED: &[&str] = &[
     "host_status",
 ];
 
-/// 内置管理说明目录（应用资产，不入库）。
+/// 内置管理说明随二进制编译，不作为可入库的 SKILL.md 存放。
+pub const BUILTIN_AGENT_INSTRUCTIONS: &str =
+    include_str!("../../../../assets/agent-runtime/builtin-agent.md");
+
+/// 内置管理资料目录（应用资产，不入库）。
 pub fn builtin_skill_dir() -> PathBuf {
     if let Ok(exe) = std::env::current_exe() {
         let candidate = exe
             .parent()
             .unwrap_or(Path::new("."))
-            .join("assets/skills/skill-manager-builtin-agent");
+            .join("assets/agent-runtime");
         if candidate.is_dir() {
             return candidate;
         }
     }
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../assets/skills/skill-manager-builtin-agent")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/agent-runtime")
 }
 
 pub(crate) fn canonical_name(name: &str) -> String {
@@ -207,10 +210,8 @@ pub fn prepare_opencode_config(state_dir: &Path) -> Result<PathBuf, String> {
     let config = state_dir.join("agent-runtime").join("opencode-config");
     let dest = config.join("skills").join("skill-manager-builtin-agent");
     std::fs::create_dir_all(&dest).map_err(|err| err.to_string())?;
-    let src = builtin_skill_dir().join("SKILL.md");
-    if src.is_file() {
-        std::fs::copy(&src, dest.join("SKILL.md")).map_err(|err| err.to_string())?;
-    }
+    std::fs::write(dest.join("SKILL.md"), BUILTIN_AGENT_INSTRUCTIONS)
+        .map_err(|err| err.to_string())?;
     let cfg = serde_json::to_vec_pretty(&opencode_host_config()).map_err(|err| err.to_string())?;
     std::fs::write(config.join("opencode.json"), cfg).map_err(|err| err.to_string())?;
     Ok(config)

@@ -80,10 +80,10 @@ skill-manager/
 │   └── cli/                  # 增加 host/station/vault clone；Host 在场时写入转发
 ├── src/                      # React：Transport、登录/设备条/对话；远程隐藏托盘与更新
 ├── src-tauri/                # 薄壳：内嵌 Host，保留托盘与更新
-└── assets/skills/
-    ├── skill-manager-maintenance/
-    ├── skill-manager-install/           # 新机器接入
-    └── skill-manager-builtin-agent/     # Host 注入给内置管理 Agent CLI；不是 MCP，不入库
+└── assets/
+    ├── skills/skill-manager-maintenance/ # 编码侧，含 references/install.md
+    ├── skills/skill-manager-hermes/      # Hermes 技能助手
+    └── agent-runtime/builtin-agent.md   # 编入 Host 后注入；不是来源技能
 ```
 
 **Structure Decision**: 在现有 Cargo workspace 增加 `host` 与 `station`。桌面、无窗口、管理站共用 `skill-manager` CLI 二进制（桌面包仍用 Tauri 主程序 + 已有 externalBin）。前端仍是一份 Vite 应用。新界面必须先改 `design/` 与 `ui-prototype`，同一轮再改 React。

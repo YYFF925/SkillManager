@@ -47,14 +47,14 @@ skill overlay list <ref>
 skill overlay get <ref> --path <relative-path> [--agent <key>] [--os <os>]
 skill overlay set <ref> --path <relative-path> (--file <path> | --stdin) [--agent <key>] [--os <os>]
 skill overlay remove <ref> --path <relative-path> [--agent <key>] [--os <os>]
-skill task <ref>... [--requirement <text>]                     # 单项/多选技能维护任务（引导外部 Agent 提 Issue）
+skill task <ref>... [--requirement <text>]                     # 单项/多选技能维护任务（通过 CLI 维护 Vault 原件）
 ```
 
 - `--agents all` / `--oses all` 删除对应限制键，`none` 写显式空集合；未传保持原声明，不能清除本机未显示的 Agent 声明。
 - `--tags` 是替换标签集合；`tag add/detach` 仅增减目标标签；空字符串清空集合。`--preset` 须同时给 `--domain`，避免跨域同 id 歧义。
 - overlay 命令省略的维度表示该维度通用；同一相对路径的优先顺序与文件布局由 M2 T021 先落定，不在入口另定规则。
 - `skill archive add` 直接卸载该技能全部受管部署，卸载成功后再移入 `archive/`（I/O 移除失败时不移入归档，避免已归档仍残留在目标目录）；卸载已成功但移动失败时如实报告「已卸载、未归档」，技能仍在正常库。`restore` 保留原分类与 `.manager`，不部署；目标处已有同名活技能则拒绝。`delete` 只删归档目录，不触及正常库。
-- `skill task` 对单个或多个明确技能生成一份维护说明；保留 FR-051 规定的用户要求、库/技能路径、管理资料概况和本机已有部署。提示词引导外部 Agent 遵循 `skill-manager-maintenance` 的只读排查规范并向 `SkillManagerVault` GitHub 仓库提交完整 Issue，不在本地直接改库、改副本或上传。
+- `skill task` 对单个或多个明确技能生成一份维护说明；保留 FR-051 规定的用户要求、库/技能路径、管理资料概况和本机已有部署。提示词引导受委托的外部 Agent 按已入库的管理 Skill，通过 CLI 修改 Vault 原件和管理资料、验证、刷新已有部署，并按上传授权同步远端；不直接改受管副本。优先解析 `skill-manager-maintenance`，仅有 `skill-manager-hermes` 时也能引用真实路径。
   `--requirement` 可省略（与 `tool task` 一致），省略时任务文本如实写明"未填写（按技能现有管理资料与配套维护 Skill 规范执行）"，不编造用户要求。契约不把用户要求设为必填：FR-051 只要求"保留用户要求"，省略即如实表达为未填写，比强制报错更贴近"生成可复制任务"的用途，且与工具维护任务的处理一致；实现按此为准。
 
 ### skill — 获取与上游维护
@@ -75,7 +75,7 @@ skill rejected [--repo <url>] [--domain <domain>]
 skill skip <ref> [--version <commit-oid>] | skill unskip <ref> | skill skipped
 ```
 
-- 来源候选按上游子路径选择，保留其技能原名；`preview` / `import` / 上游新增列出的候选均已跳过任意深度 `.agents/skills/`（FR-058），该路径下的技能不出现在输出中。多技能仓库默认分类按**跳过之后**的候选数量决定，CLI 由 Agent 与用户确认分类后传入；只剩一个候选时默认不分类。`--uncategorized` 可显式选择不分类。指定 `--skills` 若落在该排除路径下，按不是技能报错，不回退仓库根。
+- 来源候选按上游子路径选择，保留其技能原名；`preview` / `import` / 上游新增列出的候选均跳过任意深度以 `.` 开头的目录及其子目录（FR-058，如 `.agent`、`.agents`、`.cursor`），隐藏目录自身技能也不出现在输出中。已选技能内部的隐藏辅助文件仍保留，正常目录名中间带点不被排除。多技能仓库默认分类按**跳过之后**的候选数量决定，CLI 由 Agent 与用户确认分类后传入；只剩一个候选时默认不分类。`--uncategorized` 可显式选择不分类。指定 `--skills` 若落在该排除路径下，按不是技能报错，不回退仓库根。
 - `preview/import` 显示真实 Git 进度，Ctrl-C 取消本次获取；`--json` 的最终结果在标准输出，进度在标准错误，Tauri 使用同一核心的进度事件。
 - `adopt` 的 `<target>` 接受内置 Agent key 或 `shared`；管理域由目标所属域决定，共享目标进入编码库并接管原共享部署。批量不同资料使用 `--metadata-file`，按技能名给各自管理资料，公共参数只能表示用户明确要求的共用值。收编不强制来源，不新增其他目标的首次部署。
 - 来源/采用版本记录随唯一 SkillManagerVault 跨机共享。另一机 `sync pull` 不重新执行 import；`skill check/update` 依据技能来源检查和获取上游 B。
@@ -228,7 +228,7 @@ settings capacity
 | 归档/还原/从归档删除 | skill archive add/list/restore/delete | 设置页「查看归档」；技能库卡片/批量/详情归档 |
 | 译文/覆盖层维护 | skill translation * / overlay * | 同一管理资料入口 |
 | Hermes | hermes *，skill adopt-hermes | 只读详情/明确启停/收编 |
-| 技能维护任务 | skill task <ref>... | 单项/多选，规范引导外部 Agent 提完整 GitHub Issue |
+| 技能维护任务 | skill task <ref>... | 单项/多选，规范引导外部 Agent 经 CLI 维护 Vault 原件并按授权部署、上传 |
 | 工具清单/状态/检查 | tool list/get/check | 软件执行登记检查 |
 | 工具登记/修改/本机回写 | tool register/set/set-install/skill-link | GUI 交外部 Agent 的任务入口，Agent 核实后 CLI 写回 |
 | 工具维护任务 | tool task | 生成/复制，不冒充执行 |
@@ -284,4 +284,3 @@ settings capacity
 4. **`skill task --requirement` 原契约写必填、实现为可选** → 已按最小改动**修订契约文字**为可选（`[--requirement <text>]`），与 `tool task` 一致；理由见 `skill task` 条目注。
 5. **契约文字与实现的细节修正**：`skill list --deployed-to` 已实现（按本机部署记录筛选），原实现内的帮助文字标注"尚未接入"属过时描述，已更正为"按本机部署记录"；行为本身无需改动。
 6. **Hermes 档案独有技能的只读查看**：2026-10-17 已由 T125 补齐 `hermes read`、Tauri 与 GUI 阅读入口；查看不收编、不改变启用名单，CLI 与组件测试已验证。
-

@@ -387,3 +387,18 @@ GUI 实操：开发模式已启动设置页供核对滚动；发行包未再做�
 **未验证**：GUI 侧栏与设置页的显示未做人工核对（与 CLI 共用同一解析）；CLI 集成测试（`tests/`）的脚手架在 Windows 上按设计拒绝运行，本机未执行——它把 Hermes 根固定为 `<home>/.hermes`，与改动前 `agent:hermes` 的解析结果相同，预期不变；经目录联接的另一台 Windows 机器、macOS / Linux 未实测；quickstart 6.25 的 GUI 部分与 6.27 未执行。
 
 **遗留**：`skill-manager/crates/core/tests/deployment.rs` 的 `domain_boundary_blocks_cross_domain_deploy` 向 `hermes:default` 部署但没有隔离 Hermes 根。在装有 Hermes 的 Windows 机器上直接 `cargo test`，它会把测试技能 `gamma` 写进真实的 `%LOCALAPPDATA%\hermes\skills`（本轮验证时实际发生，已删除该目录，真实技能数恢复为 59）。在这类机器上运行 core 测试前须把 `HERMES_HOME` 指到临时目录；该用例的隔离待单独修正。
+
+## 配套管理技能与隐藏来源修订验收（2026-12-15）
+
+范围：002 FR-020/038/051/058、SC-009；003 FR-015/020。使用 Windows 开发构建与隔离临时 Git 来源、Vault、本机状态，不修改用户真实技能库，不推送远端，未制作安装包或发布应用更新。
+
+| 验证 | 实际结果 |
+|---|---|
+| `cargo test -p skill-manager-core --test source_discovery` | 2 项通过。预览与新增不含隐藏候选；显式入库隐藏路径失败；默认分类只计有效候选；正常技能的 `.manager` 与隐藏辅助文件保留；应用资产只提供两份对外技能 |
+| Core 相关单元测试 | discover 5 项、vault tasks 4 项、toolcenter tasks 4 项通过；包含仅入库 Hermes 版的任务路径解析。原工具任务路径断言统一分隔符，修正 Windows 混合路径分隔符的测试差异 |
+| Host 回归 | 内置说明编译嵌入及注入 1 项通过，`agent::tools::tests` 8 项通过；运行时注入和 prompt 前缀使用同一份内部资料 |
+| 技能格式与资料 | 两份 `quick_validate.py` 通过，Markdown 内部相对链接可解析；安装接入已为参考文件，无额外 SKILL.md；移除部署副本自动合回库的旧脚本与指引 |
+| 实际 CLI 链路 | `cargo build -p skill-manager-cli` 成功；隔离真实来源含本项目两份技能、内部资料、`.cursor/skills` 与 `.agents/skills`，预览仅两项；显式入库 maintenance、`skill file write` 和生成 CLI 维护任务均成功。未调用远端上传 |
+| 前端与原型 | `npm test` 28 文件 / 124 项通过；`npm run build` 成功；重导并查看 `38-maintenance-task.png`，无破图或横向溢出，任务文案与 core 同为通过 CLI 维护 Vault 原件 |
+
+全量 Rust 检查限制：初次 workspace 测试遇到既有 Host 测试未按平台编译的问题，本轮已用对应平台标记修正，使相关 Host 回归可运行。全量 Core 单元测试中仍有与本次业务修改无关的 Windows 既有失败：`deploy::agent_config::tests::absolute_dir_requires_absolute_path`（Unix 绝对路径假设）、`hermes::enables::tests::link_state_and_our_link_detection`（当前账号无符号链接权限）、`process::tests::decode_output_preserves_utf8_and_handles_empty_or_invalid_bytes`（系统代码页解码差异）、`vault::capacity::tests::reports_total_and_skill_ranking`（路径分隔符假设）、`context::tests::worker_context_keeps_vault_snapshot_and_shares_state_without_changing_selection`（Windows canonical 路径形式差异）。这些实现文件未改动，不将本次交付宣称为全量 Rust 测试通过。

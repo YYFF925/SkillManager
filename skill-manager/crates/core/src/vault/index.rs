@@ -20,6 +20,7 @@ use crate::vault::scan;
 ///
 /// 库内未入库时不得编造路径，须如实提示“未入库”。
 pub const MAINTENANCE_SKILL_NAME: &str = "skill-manager-maintenance";
+pub const HERMES_MAINTENANCE_SKILL_NAME: &str = "skill-manager-hermes";
 
 /// 分类筛选。
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -458,6 +459,7 @@ impl SkillIndex {
     /// 配套维护 Skill（FR-051）在库内的真实条目；**未入库返回 `None`**，调用方须如实提示。
     pub fn maintenance_skill(&self) -> Option<&SkillEntry> {
         self.find_by_name(MAINTENANCE_SKILL_NAME)
+            .or_else(|| self.find_by_name(HERMES_MAINTENANCE_SKILL_NAME))
     }
 
     /// 组合筛选（域、文本、分类、标签、无标签、支持声明）。

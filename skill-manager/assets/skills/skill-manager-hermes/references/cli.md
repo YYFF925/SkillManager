@@ -276,3 +276,16 @@ settings capacity
 - `settings capacity` 输出库总占用与较大技能排行；空库返回 0 与空排行。与 GUI 设置页共用同一 core。
 - Hermes 根不在这里设置：按 `HERMES_HOME` 环境变量与平台默认解析（`hermes profiles` 报出实际根）。
   `HERMES_HOME` 指向某个 `profiles/<档案>` 时不会自动改用上一级根，查找其他档案会失败并提示把变量改成 Hermes 根。
+
+## 技能普通文件读写与来源发现边界
+
+```text
+skill file read <ref> --path <relative-path>
+skill file write <ref> --path <relative-path> --file <content-file>
+skill file write <ref> --path <relative-path> --stdin
+skill file remove <ref> --path <relative-path>
+```
+
+正文、脚本与 references 文件用以上命令。路径不能越出技能目录，不能直接写 `.manager/` 或 `.git/`，不能删除入口 `SKILL.md`；管理资料使用 `skill set`、`skill translation`、`skill overlay` 等专用命令。`<ref>` 是 `<code|lobster|shared>/<name>`，不包含分类目录。
+
+来源仓库的预览、入库及上游新增发现跳过任意深度以 `.` 开头的目录（如 `.agent`、`.agents`、`.cursor`、`.claude`）。显式指定隐藏目录下的 `--skills` 也不会绕过排除。此规则只限制候选发现：已选技能内的 `.manager` 等辅助文件照常保留；本机隐藏目录中的部署技能照常浏览。

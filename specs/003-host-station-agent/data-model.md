@@ -103,13 +103,13 @@
 
 填错/过期/已用：该码失败，已对接设备不变。
 
-## 三、安装 Skill（共享资产，但是本仓库的技能源）
+## 三、安装接入资料（编码侧技能的按需参考）
 
-路径：`skill-manager/assets/skills/skill-manager-install/`。随本项目仓库维护，按普通上游技能入库到用户 Vault。**不是** `station.db` 或 Host 表。与 `skill-manager-maintenance` 并列，不得合并。
+路径：`skill-manager/assets/skills/skill-manager-maintenance/references/install.md`。随 maintenance 技能作为参考文件交付到用户 Vault。**不是** `station.db` 或 Host 表。2026-12-15 已并入 maintenance 的按需参考，不再独立入库。
 
 ## 三之一、内置管理说明（应用资产，不入库）
 
-路径：`skill-manager/assets/skills/skill-manager-builtin-agent/`。随本项目仓库维护，由 Host 注入到所用 Agent CLI 的 skills 搜索目录（或 ACP 初始化文本）。**不是**用户 SkillManagerVault 里的技能，不出现在 `skill list`，不可部署，不按普通上游入库。与安装 Skill、配套维护 Skill 都分开。
+路径：`skill-manager/assets/agent-runtime/builtin-agent.md`。随本项目仓库维护，编入 Host 二进制，再注入到所用 Agent CLI 的 skills 搜索目录（或 ACP 初始化文本）。**不是**用户 SkillManagerVault 里的技能，不出现在 `skill list`，不可部署，不按普通上游入库。与安装 Skill、配套维护 Skill 都分开。
 
 ## 四、校验与状态
 

@@ -127,10 +127,11 @@ skill-manager agent read-local shared <name>
 
 ## 配套维护 Skill
 
-`assets/skills/skill-manager-maintenance/` 是面向外部 Agent 的**只读维护与 Issue 提报** Skill：严格禁止外部 Agent 直接修改本地技能库、`SkillManagerVault` 或受管副本，也禁止推送同步；需要改进时必须只读诊断并向 `SkillManagerVault` GitHub 仓库提交包含问题详情、环境/场景与建议修改位置的完整 Issue，始终以上游库为唯一真值。桌面内置管理 Agent 则另行注入 `assets/skills/skill-manager-builtin-agent/`，经 Host 互斥工具保留本地直接改库（含 `skill file write/remove`）、刷新部署与 `sync push` 能力。`skill-manager-maintenance` 按 FR-051 作为**普通上游技能**入库：以本仓库为上游、以
-`skill-manager/assets/skills/skill-manager-maintenance` 为来源子路径执行 `skill import`；
-后续更新走既有 `skill check` / `skill update`，不新增专用分发机制。
-软件生成的维护任务引用 `skill-manager-maintenance` 的真实库内路径与只读提 Issue 规范，未入库时如实显示"未入库"。
+对外提供两份普通上游技能：`assets/skills/skill-manager-maintenance/` 面向编码 Agent（安装接入见其 `references/install.md`），`assets/skills/skill-manager-hermes/` 面向 Hermes 技能助手。受用户委托的外部 Agent 可以通过 CLI 修改 Vault 原件和资料、验证并同步已有部署，按维护任务授权上传；不直接修改受管部署副本，也不要求先提 Issue。
+
+以本仓库为上游、选择对应 `skill-manager/assets/skills/<技能名>` 入库并登记来源，后续走 `skill check` / `skill update`。软件生成的维护任务引用实际已入库管理技能的路径，缺 maintenance 时可引用 Hermes 版；均未入库时如实提示。
+
+内置管理说明位于 `assets/agent-runtime/builtin-agent.md`，编入 Host 后注入 ACP 宿主，不作为可入库技能。来源预览、入库与上游新增发现跳过任何点开头的隐藏目录（包括 `.agent`、`.agents`、`.cursor`）；这不影响本机目标浏览与已选技能内部辅助文件。
 
 ## 已知缺口与未验证项
 

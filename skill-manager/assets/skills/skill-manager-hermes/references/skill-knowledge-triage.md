@@ -1,7 +1,7 @@
 # 技能与知识的分流：每日状态机
 
 用于「每天扫一遍各 bot 的技能变更，该转知识的转知识、该入库的入库」这类工作。
-规则层（默认偏向、删除顺序、与 curator 的分工）在 SKILL.md §十三；本文件是执行细节。
+授权与维护边界见 [SKILL.md](../SKILL.md)「技能与知识治理」；本文件是已授权治理任务的执行细节。受管技能只通过 CLI 改库和部署。
 
 ## 一、六阶段
 
@@ -49,7 +49,7 @@ PY
 
 1. 写知识：正文**全文**进文档，知识页只做索引（用户偏好，便于回查原文）；真实值一律占位符。
 2. 等索引：见下节验证。
-3. 技能侧：合格技能 `skill import`／收编入库；不合格的走 `skill-trash` 软删除，带 `--reason`。
+3. 技能侧：合格技能 `skill import`／收编入库；受管技能退役走 `skill archive`；仅未受管遗留目录走 `skill-trash` 软删除，带 `--reason`。
 
 ### 5. 验证（三个都要过）
 
@@ -81,7 +81,7 @@ python3 <weknora-search>/scripts/weknora.py --credential-path /service/weknora/<
 
 - **curator**：管旧的（14d stale / 30d `.archive/` / pinned 与 cron 引用豁免 / 只归档不删）。
   当日增量归本流程；两套各有自己的时间阈值，重叠就会互相打脸。
-- **`skill-trash`**：所有删除的唯一入口，删完打印回滚 ID；库的 Git 历史是第二层网。
+- **退役入口**：受管技能走 `skill archive`，未受管遗留目录才走 `skill-trash` 并记录回滚 ID；不手工搬走受管部署。
 - **`.archive/`**：curator 的归档区，与本流程的回收区不是一回事，回滚时别走错地方。
 
 ## 四、留痕模板

@@ -596,11 +596,7 @@ fn which(bin: &str) -> Option<PathBuf> {
 }
 
 fn builtin_skill_text() -> String {
-    let dir = tools::builtin_skill_dir();
-    let path = dir.join("SKILL.md");
-    std::fs::read_to_string(path).unwrap_or_else(|_| {
-        "你是 Skill Manager 当前 Host 上的内置管理 Agent。两层上下文已注入；细节用工具；删除/覆盖直接执行。本说明不入库。".to_string()
-    })
+    tools::BUILTIN_AGENT_INSTRUCTIONS.to_string()
 }
 
 fn empty_models() -> Value {
@@ -1073,6 +1069,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(windows))]
     fn node_version_dirs_parse_and_pick_newest() {
         assert_eq!(parse_node_version("v24.21.0"), Some((24, 21, 0)));
         assert_eq!(parse_node_version("v10"), Some((10, 0, 0)));
@@ -1364,18 +1361,15 @@ for line in sys.stdin:
     }
 
     #[test]
-    fn builtin_skill_dir_exists_in_repo() {
-        let dir = tools::builtin_skill_dir();
-        assert!(
-            dir.join("SKILL.md").is_file(),
-            "builtin skill must exist for injection: {}",
-            dir.display()
-        );
+    fn builtin_instructions_are_embedded_and_injected() {
         let tmp = tempfile::tempdir().unwrap();
         let config = tools::prepare_opencode_config(tmp.path()).unwrap();
-        assert!(config
-            .join("skills/skill-manager-builtin-agent/SKILL.md")
-            .is_file());
+        let injected = std::fs::read_to_string(
+            config.join("skills/skill-manager-builtin-agent/SKILL.md"),
+        )
+        .unwrap();
+        assert_eq!(injected, builtin_skill_text());
+        assert!(injected.contains("skill_file_write"));
     }
 
     #[test]

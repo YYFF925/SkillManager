@@ -10,7 +10,7 @@ use std::path::Path;
 use crate::error::{CoreError, Result};
 use crate::state::StateStore;
 use crate::toolcenter::catalog::{self, ToolEntry};
-use crate::vault::index::{MAINTENANCE_SKILL_NAME, SkillIndex};
+use crate::vault::index::{HERMES_MAINTENANCE_SKILL_NAME, MAINTENANCE_SKILL_NAME, SkillIndex};
 
 /// 维护任务的动作。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,7 +78,7 @@ pub fn maintenance_skill_line(index: Option<&SkillIndex>) -> String {
             entry.name
         ),
         None => format!(
-            "配套维护 Skill：未入库（库内未找到 {MAINTENANCE_SKILL_NAME}；请先按普通技能入库流程取得该技能。此处不编造库内路径）"
+            "配套维护 Skill：未入库（库内未找到 {MAINTENANCE_SKILL_NAME} 或 {HERMES_MAINTENANCE_SKILL_NAME}；请先按普通技能入库流程取得所需管理技能。此处不编造库内路径）"
         ),
     }
 }
@@ -350,7 +350,8 @@ mod tests {
         assert!(text.contains("版本检查结果：未检查"), "{text}");
         assert!(text.contains("维护指南全文："), "{text}");
         assert!(
-            text.contains(&skill_dir.display().to_string()),
+            text.replace('\\', "/")
+                .contains(&skill_dir.display().to_string().replace('\\', "/")),
             "任务必须引用配套维护 Skill 的真实库内路径：{text}"
         );
         assert!(text.contains("按其规范执行"), "{text}");

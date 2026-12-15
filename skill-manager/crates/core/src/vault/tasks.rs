@@ -36,7 +36,7 @@ pub fn skill_task(
 
     let mut out = String::new();
     out.push_str(
-        "请通过本项目配套维护 Skill（`skill-manager-maintenance`）的只读排查规范，定位问题并向 `SkillManagerVault` GitHub 仓库提交完整 Issue（外部 Agent 不直接改库或受管副本）。\n",
+        "请通过本项目配套维护 Skill，按用户要求使用 SkillManager CLI 维护 SkillManagerVault 库内原件，验证后同步已有部署；不要直接修改受管部署副本。\n",
     );
     out.push_str(&maintenance_skill_line(Some(index)));
     out.push('\n');
@@ -51,16 +51,14 @@ pub fn skill_task(
     out.push_str("\n所选技能（以下为生成任务时的管理资料快照）：\n");
 
     for reference in refs {
-        let entry = index.get(reference).ok_or_else(|| CoreError::SkillNotFound {
-            domain: reference.domain.as_str().to_string(),
-            name: reference.name.clone(),
-        })?;
+        let entry = index
+            .get(reference)
+            .ok_or_else(|| CoreError::SkillNotFound {
+                domain: reference.domain.as_str().to_string(),
+                name: reference.name.clone(),
+            })?;
 
-        out.push_str(&format!(
-            "\n- {}（{}）\n",
-            entry.name,
-            entry.domain.label()
-        ));
+        out.push_str(&format!("\n- {}（{}）\n", entry.name, entry.domain.label()));
         out.push_str(&format!(
             "  库内路径：{}（库内相对：{}）\n",
             entry.dir.display(),
@@ -120,7 +118,7 @@ pub fn skill_task(
         ));
     }
 
-    out.push_str("\n说明：此处只生成任务文本，不代表已调用 Agent 或已完成维护；请先阅读配套维护 Skill（skill-manager-maintenance）的只读排查规范，定位问题后向 SkillManagerVault 的 GitHub 仓库提交完整 Issue，外部 Agent 不直接修改本机技能库、受管副本或执行上传。\n");
+    out.push_str("\n说明：此处只生成任务文本，不代表已调用 Agent 或已完成维护；请先阅读上方配套维护 Skill（编码侧 skill-manager-maintenance 或 Hermes 侧 skill-manager-hermes），通过 CLI 修改库内原件和管理资料，验证后用 deploy sync 刷新已有部署，并按用户上传授权执行 sync push。\n");
     Ok(out)
 }
 
@@ -164,7 +162,8 @@ mod tests {
         // 配套维护 Skill 未入库时如实提示，不编造路径。
         assert!(text.contains("配套维护 Skill：未入库"), "{text}");
         assert!(text.contains("skill-manager-maintenance"), "{text}");
-        assert!(text.contains("Issue"), "{text}");
+        assert!(text.contains("使用 SkillManager CLI 维护"), "{text}");
+        assert!(!text.contains("Issue"), "{text}");
     }
 
     #[test]
@@ -190,5 +189,24 @@ mod tests {
         let reference = SkillRef::new(Domain::Code, "absent").unwrap();
         let err = skill_task(root.path(), &index, &[], &[reference], None).unwrap_err();
         assert!(err.to_string().contains("技能不存在"), "{err}");
+    }
+
+    #[test]
+    fn hermes_maintenance_skill_is_resolved_when_it_is_the_only_installed_entry() {
+        let root = tempfile::TempDir::new().unwrap();
+        write_skill(
+            root.path(),
+            "lobster/维护/skill-manager-hermes",
+            "# Hermes\n",
+        );
+        write_skill(root.path(), "lobster/example", "# Example\n");
+        let index = SkillIndex::build(root.path()).unwrap();
+        let reference = SkillRef::new(Domain::Lobster, "example").unwrap();
+        let text = skill_task(root.path(), &index, &[], &[reference], None).unwrap();
+        assert!(
+            text.contains("技能 lobster/skill-manager-hermes；按其规范执行"),
+            "{text}"
+        );
+        assert!(!text.contains("配套维护 Skill：未入库"), "{text}");
     }
 }

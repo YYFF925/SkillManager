@@ -1,14 +1,9 @@
----
-name: skill-manager-install
-description: 在一台新电脑上接入 Skill Manager：clone SkillManagerVault、启动或安装本机 Host、对接统一管理站；不含日常库维护。登录任意 ACP 兼容 CLI（模型由该 CLI 决定）。
----
-
 # Skill Manager 安装（接到一台电脑）
 
-这是给**已有编码 Agent** 用的安装 Skill，与库内配套维护 Skill（`skill-manager-maintenance`）分开：
+这是 `skill-manager-maintenance` 的按需安装接入资料，给**已有编码 Agent** 使用：
 本文件只把 Skill Manager **接到这台电脑**，不维护库内技能、上游、部署或工具中心。
 
-不要改写配套维护 Skill。不要把本说明入库成用户技能。
+安装接入本身不代表日常库维护或上传授权。本资料不是独立的可入库技能。
 
 人类阅读的安装与使用说明在本仓库 `docs/user/`（含管理站 / Docker）；本文件只给编码 Agent 在新机器上执行接入步骤。
 

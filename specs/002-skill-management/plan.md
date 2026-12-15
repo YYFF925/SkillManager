@@ -17,7 +17,7 @@
 - 上游更新"同项上游值优先"按上述字段粒度执行；
 - 软件执行上传时提交工作区全部改动，不区分改动来源（用户裁决 2026-10-15）；
 - SQLite 仅存本机状态，绝不镜像共享资产（吸取旧项目 sidecar 双写教训）；
-- 配套维护 Skill 为单一技能，从本项目 GitHub 远端作为普通上游技能入库与更新，维护任务书引用该技能而非内联规范（D9）。
+- 配套管理 Skill 为编码侧 maintenance 与 Hermes 两份技能，从本项目 GitHub 远端作为普通上游技能入库与更新，维护任务书引用该技能而非内联规范（D9）。
 
 ## Technical Context
 
@@ -129,7 +129,7 @@ skill-manager/
 |---|---|---|---|
 | M1 底座 | workspace 骨架、SkillManagerVault 接入、扫描与内存索引、`.manager` 读写、文件监听、CLI `skill` 查询与资料命令、GUI 技能库（浏览/搜索/筛选/详情/资料编辑） | FR-001~010（库组织与管理资料） | US1 现有库维护场景；获取入口同名在 M3、真实部署位置在 M2、来源变化提示在 M3 补验，不提前报告 US1 全部通过 |
 | M2 部署 | Agent 检测/目录/启停、部署合成、SQLite 部署记录、已有部署同步、撤销、共享目录、Hermes default 与档案启用/收编 | FR-016~022、FR-026~028、FR-041~042 | US3 + US6 场景；SC-003 抽查；预设入口在 M5 补验 |
-| M3 获取与上游 | 上游入库（进度/取消/分类规则/继承、来源发现跳过 `.agents/skills/`）、收编（接管/批量）、自建创建、仓库级检查（跨域一次/周期）、变化展示、单项/批量更新、同项合并、新增候选、跳过版本、删除清理 | FR-011~015、FR-029~035、FR-058 | US2 + US4 场景；SC-008 / SC-009 实测 |
+| M3 获取与上游 | 上游入库（进度/取消/分类规则/继承、来源发现跳过点开头隐藏目录）、收编（接管/批量）、自建创建、仓库级检查（跨域一次/周期）、变化展示、单项/批量更新、同项合并、新增候选、跳过版本、删除清理 | FR-011~015、FR-029~035、FR-058 | US2 + US4 场景；SC-008 / SC-009 实测 |
 | M4 同步与指令 | 拉取（静默/部署与已有指令目标刷新/冲突暂停/断连态）、上传两路径（全量提交语义）、指令源编辑/拼接/分发 | FR-036~040、FR-043 | US5 + US8 场景；SC-006 双机模拟 |
 | M5 预设/工具/收尾 | 预设全链路、工具中心全链路（登记/检查命令/任务/回写/配套 Skill/未安装展示）、任务书含配套 Skill 指引、配套维护 Skill 编写并从本仓库远端入库、设置页、主题/字号、托盘、诊断、容量 | FR-016~025（预设）、FR-044~054 | US7/9/10 + SC-001 完整旅程 |
 
@@ -269,12 +269,12 @@ CLI 的手动检查由 `skill check --all`、`sync pull`、`tool check --all` �
 
 逐项交付、测试和 GUI 证据见 `checklists/m6-report.md` 第十三～十八节；现行行为以 `spec.md`、`docs/requirements.md` 与实现为准。
 
-## 来源发现跳过 `.agents/skills/`（2026-10-17）
+## 来源发现跳过点开头隐藏目录（2026-10-17）
 
-依据 spec.md FR-058：从来源仓库识别可入库技能时，默认不去找 `.agents/skills/` 里的技能。这是发现范围规则，不是仓库内排除清单，也不扩展 FR-033 的「不入库并记住」。
+依据 spec.md FR-058：从来源仓库识别可入库技能时，跳过任意深度以 `.` 开头的隐藏目录（2026-12-15 扩展，包含 `.agent`、`.agents`、`.cursor` 等）。这是发现范围规则，不是仓库内排除清单，也不扩展 FR-033 的「不入库并记住」。
 
 - 改动集中在 `skill-manager/crates/core/src/upstream/discover.rs` 的候选扫描；`preview`、`import`、上游检查新增候选共用同一发现结果。
-- 相对仓库根路径为 `.agents/skills` 或其子路径的目录不作为技能、也不再向下扫描。
+- 任意深度以 `.` 开头的目录不作为技能，也不再向下扫描；显式入库共用候选集合，不能绕过。已选技能内部辅助文件照常复制。
 - 默认分类按**跳过之后**的候选数量计算：只剩一个则不自动分类。
 - 本机共享部署目录（当前用户主目录下的 `.agents/skills`）仍按 FR-021/042/055 作为部署与浏览目标，发现规则不改部署路径。
 - 不新增 CLI 开关、排除文件或兼容打开该路径的入口。已入库技能不受影响。
@@ -323,3 +323,7 @@ CLI 的手动检查由 `skill check --all`、`sync pull`、`tool check --all` �
 - **问题**：内置名单里 Hermes 项的 `detectPath` / `skillPath` 写死 `.hermes`，而 Hermes 自身按 `HERMES_HOME` → 平台默认定位（Windows 自 v2026.6.5 起为 `%LOCALAPPDATA%\hermes`）。两条解析链在非 Windows 上结果相同，在 Windows 上分叉：Hermes 不在 `.hermes` 的机器识别不到它；靠手工目录联接让两处指向同一批文件的机器则技能目录显示为联接目标，与「Hermes 档案」页的根不同。
 - **修正**：`AgentEntry::detect_dir` / `default_skills_dir` 对 Hermes 改走 `hermes_home()`，`Target::HermesDefault` 复用同一解析。检测目录、技能目录、指令目标与档案页同根；名单字段对 Hermes 只是非 Windows 的默认值，不再作为位置依据。不做旧布局回退。
 - **不在本次范围**：`agent:hermes` 与 `hermes:default` 仍按目标字符串各存一套部署记录（`LocalSkillService` 精确匹配），同一技能在「Hermes Agent」页与「Hermes 档案」页的受管理状态互不相干，见 data-model.md 2.2。
+
+## 配套管理技能修订（2026-12-15）
+
+对外仅保留 maintenance / hermes 两个自包含入口，安装接入并入 maintenance 的 references。内置说明改存 `assets/agent-runtime/builtin-agent.md` 并通过 `include_str!` 编入 Host，运行时仍按 ACP 宿主需要注入 SKILL.md；仓库内不再暴露第三个技能候选。维护任务引用已入库管理技能真实路径，缺 maintenance 时回退 Hermes 版；任务引导经 CLI 改 Vault、验证、同步已有部署并按授权上传，不再要求先提 Issue。共用 CLI / Host 协调与写库能力，不新增外部 Agent 权限系统。

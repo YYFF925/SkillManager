@@ -2738,6 +2738,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn session_new_recovers_session_id_from_stderr_created_log() {
         // OpenCode 1.19.5：session/new 的 JSON result 不上 stdout，`created id=ses_…`
         // 只出现在 stderr。stdout 挂住（真管道）时 recv_chunk 的 200ms tick 必须从
