@@ -402,3 +402,14 @@ GUI 实操：开发模式已启动设置页供核对滚动；发行包未再做�
 | 前端与原型 | `npm test` 28 文件 / 124 项通过；`npm run build` 成功；重导并查看 `38-maintenance-task.png`，无破图或横向溢出，任务文案与 core 同为通过 CLI 维护 Vault 原件 |
 
 全量 Rust 检查限制：初次 workspace 测试遇到既有 Host 测试未按平台编译的问题，本轮已用对应平台标记修正，使相关 Host 回归可运行。全量 Core 单元测试中仍有与本次业务修改无关的 Windows 既有失败：`deploy::agent_config::tests::absolute_dir_requires_absolute_path`（Unix 绝对路径假设）、`hermes::enables::tests::link_state_and_our_link_detection`（当前账号无符号链接权限）、`process::tests::decode_output_preserves_utf8_and_handles_empty_or_invalid_bytes`（系统代码页解码差异）、`vault::capacity::tests::reports_total_and_skill_ranking`（路径分隔符假设）、`context::tests::worker_context_keeps_vault_snapshot_and_shares_state_without_changing_selection`（Windows canonical 路径形式差异）。这些实现文件未改动，不将本次交付宣称为全量 Rust 测试通过。
+
+## Windows 0.1.17 打包（2026-12-16）
+
+用户明确要求直接打包，沿用上一轮功能回归结果，不将既有 Windows 测试失败冒充已解决。版本已同步 Cargo workspace / Cargo.lock、package.json / package-lock.json 与 Tauri 配置为 0.1.17。
+
+- GitHub Actions [49591277376](https://github.com/YYFF925/SkillManager/actions/runs/49591277376) 的 Windows 签名 Build 与产物上传成功；使用仓库已有 `TAURI_SIGNING_PRIVATE_KEY`，私钥未导出。Publish GitHub update 步骤明确 skipped，未创建版本 tag 或更新在线清单。
+- 产物为 `release/Skill.Manager_0.1.17_x64-setup.exe`（10142130 字节）及配套 `.sig`；同平台旧包已替换，macOS 原包保留。
+- 使用应用现有公钥和 `minisign-verify 0.2.5` 实际验签通过；内存中篡改安装包一个字节后，验签按预期失败。
+- 7-Zip 解包成功，包内桌面程序文件版本为 0.1.17，包内 CLI 输出 `skill-manager 0.1.17`；包内 CLI 对包含 `.cursor`、`.agents` 的隔离真实来源预览仅列出 maintenance / hermes 两个技能。
+- 未覆盖本机已安装应用或修改用户真实 Vault。本轮完成安装包与包内 CLI 验证，未进行交互式安装或桌面 GUI 启动验收。
+- SHA-256：`ffb8cecd8838f5b38e5c90e0580ef13c507f5c67fb3de992a6fd04b3cb0757f2`。

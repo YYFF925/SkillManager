@@ -522,3 +522,5 @@ Foundational → US10（环境；托盘检查依赖 US4/US5，容量依赖 US1�
 - [X] T160 对外技能收敛为 maintenance / hermes，安装接入并入 maintenance 参考；移除只读提 Issue 约束，受委托的外部 Agent 经 CLI 维护 Vault 原件、验证并按授权部署/上传；删除过时的部署副本自动回流合并脚本。维护任务解析实际已入库管理技能，支持仅有 Hermes 版。per FR-020/038/051。
 - [X] T161 来源发现跳过任意深度点开头目录，包括 `.agent`、`.agents`、`.cursor` 和隐藏目录自身技能；预览、显式入库与新增发现共用边界，保留已选技能内部隐藏资料。本机目标浏览不变。per FR-058、SC-009。
 - [X] T162 完成真实 Git 来源回归、应用资产候选检查、CLI 入库/文件写入实跑、技能格式与链接检查、维护任务原型重导、前端测试/构建及相关 Rust 测试；记录全量核心测试的既有 Windows 限制，不冒充全套通过。见 quickstart.md 本轮入口与 checklists/m6-report.md。per T160/161。
+
+- [X] T163 按用户要求直接制作 Windows 0.1.17 安装包：统一升 patch，以独立构建分支调用现有 GitHub Actions 私钥签名，跳过在线发布；实际验签、篡改拒绝、解包、包内 CLI 版本与隐藏来源预览通过，替换 release/ 旧 Windows 包并纳入构建分支提交。沿用已有测试限制，不宣称全量测试或 GUI 安装验收通过。见 m6-report.md「Windows 0.1.17 打包」。

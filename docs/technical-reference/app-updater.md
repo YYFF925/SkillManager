@@ -15,7 +15,7 @@ GitHub Actions 在各自原生 runner 上构建，Mac 与 Windows 安装包不�
 
 ## 签名
 
-Tauri updater 签名不能关。公钥在 `skill-manager/src-tauri/tauri.conf.json` 的 `plugins.updater.pubkey`。私钥在 Infisical `/service/skillmanager/updater` 的 `TAURI_SIGNING_PRIVATE_KEY`，构建时注入，不进 Git。丢失私钥后，已安装用户无法再收后续更新。
+Tauri updater 签名不能关。公钥在 `skill-manager/src-tauri/tauri.conf.json` 的 `plugins.updater.pubkey`。当前私钥仅存 GitHub Actions secret `TAURI_SIGNING_PRIVATE_KEY`，由构建步骤注入，不进 Git。历史 Infisical `/service/skillmanager/updater` 路径不代表本机仍有可用凭据；本机取不到时使用 Actions 签名构建，不导出私钥、不关闭签名、不更换现有公钥。丢失私钥后，已安装用户无法再收后续更新。
 
 这与 macOS ad hoc 代码签名（`signingIdentity = "-"`）不是同一套密钥。
 
@@ -41,6 +41,6 @@ Tauri updater 签名不能关。公钥在 `skill-manager/src-tauri/tauri.conf.js
 - Release 说明取 tag 指向提交的 message（`RELEASE_NOTES`），会写进清单，客户端更新提示会显示，提交信息要写清楚。
 - 重复推同一 tag 会再次触发构建并覆盖 Release 资产。
 - Release workflow 钉 `dtolnay/rust-toolchain@1.99.1`，不要写成 `@stable` 再配 `with.toolchain`：action ref 本身就是 toolchain，`@stable` 会装当前 stable（1.100 起会在 `cargo --locked` 时改 lockfile 失败）。
-- 本机单平台备选：凭据注入 `TAURI_SIGNING_PRIVATE_KEY` 后 `npm run tauri build`，替换 `release/` 安装包，再 `node skill-manager/scripts/publish-github-update.mjs` 上传当前平台产物并更新清单。不要把本机产物与 Actions 产物混用于同一版本。
+- 本机单平台备选仅在已具备安全管理的签名凭据时使用：注入 `TAURI_SIGNING_PRIVATE_KEY` 后 `npm run tauri build`。当前默认使用 Actions，不为本机打包导出 GitHub secret。只要求打包时，可在独立构建分支保留签名 Build 与产物上传、跳过 Publish GitHub update；不推版本 tag、不更新在线清单。正式发布才执行发布脚本；不要把本机产物与 Actions 产物混用于同一版本。
 
 尚未含 updater 的旧包（例如 0.1.0）不能被这条链路升级，需要手动安装一次 0.1.1 及以后的包。
