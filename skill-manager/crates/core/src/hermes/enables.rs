@@ -1,11 +1,7 @@
 //! Hermes 档案技能：发现、列表、明确启用/禁用与批量操作（T058）。
 //!
-//! 列表与安装分开：
-//! - 各档案的技能列表共用一份候选池——已从龙虾库安装进 Hermes 的技能。
-//! - 安装（部署）把副本放进 default；列表不按部署记录标识过滤。
-//! - 具名档案“明确启用”才把该技能装进该档案（从 default 共享副本做成独立实体拷贝，以便
-//!   Hermes `curator lock` 能锁住该档案内的技能；库更新经 `deploy sync` 刷新未改动的拷贝）。
-//! - 禁用 = 移除该档案内的启用拷贝并删除本机启用名单条目；不改 default 池，不改用户 `config.yaml`，只读其 `skills.disabled`。
+//! 候选来自龙虾库（含共享技能）。具名档案独立合成实体副本，以本机启用名单管理。
+//! default 使用普通部署记录。启停只影响当前档案，不写 Hermes 配置。
 //! - 域与支持声明沿用 US3 的 `deploy::policy`（龙虾域；`hermes` Agent 维度）。
 
 use std::path::{Path, PathBuf};
@@ -13,7 +9,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::deploy::compose::hash_dir_excluding_sidecars;
-use crate::deploy::compose::replace_dir_from;
+use crate::deploy::compose::{compose_skill, write_profile_artifact};
 use crate::deploy::policy::{self, Admission, HERMES_AGENT_KEY, is_hermes_pool_target};
 use crate::deploy::{TargetResolver, current_os};
 use crate::domain::{Domain, SkillRef, Target, names_equal, validate_skill_name};
@@ -98,7 +94,7 @@ pub struct ProfileSkillView {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub library_skill: Option<String>,
     pub in_library: bool,
-    /// 已部署到 default 档案（档案共用库内容的来源）。
+    /// default 存在受管副本，仅供展示，不是启用条件。
     pub in_default_pool: bool,
     pub enabled: bool,
     /// 档案自有、尚未收编（未受管）的技能。
@@ -160,7 +156,7 @@ pub struct HermesPresetOutcome {
     pub preset_id: String,
     pub preset_name: String,
     pub enabled: bool,
-    /// 本次启用前未安装而自动部署到 `hermes:default` 的数量。
+    /// 本次新装到所选具名档案的数量。
     pub installed: usize,
     pub changed: usize,
     pub items: Vec<HermesItem>,
@@ -274,13 +270,13 @@ impl<'a> HermesService<'a> {
         Ok(out)
     }
 
-    /// 档案已启用技能数：default 按根技能目录（排除 Hermes 禁用名单）；具名按本机启用名单。
+    /// 计数与列表一样只统计该档案已有、未被 Hermes 配置禁用的技能。
     fn enabled_count(&self, info: &ProfileInfo) -> usize {
-        if !info.is_default() {
-            return self.state.hermes_enable_count(&info.name).unwrap_or(0);
-        }
         let disabled = read_disabled(&info.home);
-        count_default_enabled(&self.root, &disabled)
+        scan_skill_dirs(&info.skills_dir)
+            .into_iter()
+            .filter(|(name, _)| !disabled.contains(name))
+            .count()
     }
 
     // -----------------------------------------------------------------------
@@ -292,7 +288,11 @@ impl<'a> HermesService<'a> {
         let info = resolve_profile(&self.root, profile)?;
         let library = self.library()?;
         let mut skills = self.build_views(&info, library.as_ref())?;
-        skills.sort_by(|a, b| a.name.cmp(&b.name));
+        skills.sort_by(|a, b| {
+            b.in_library
+                .cmp(&a.in_library)
+                .then_with(|| a.name.cmp(&b.name))
+        });
 
         let tag_candidates = tag_candidates(&skills, &query.category);
         let categories = categories(&skills);
@@ -337,61 +337,70 @@ impl<'a> HermesService<'a> {
 
         let default_dir = self.default_skills_dir();
         let scanned = scan_skill_dirs(&info.skills_dir);
-        let pool = installed_hermes_skills(self.state);
-
-        let mut out: Vec<ProfileSkillView> = Vec::new();
-        let mut covered: Vec<String> = Vec::new();
-
-        for reference in &pool {
-            let entry = library.and_then(|index| index.get(reference));
-            let name = reference.name.clone();
-            let enabled = if info.is_default() {
-                !disabled.contains(&name)
+        let pool: Vec<_> = self
+            .state
+            .deployments()?
+            .into_iter()
+            .filter(|record| is_hermes_pool_target(&record.target))
+            .collect();
+        let mut out = Vec::new();
+        for entry in library
+            .into_iter()
+            .flat_map(SkillIndex::all)
+            .filter(|entry| entry.domain.visible_in(Domain::Lobster))
+        {
+            let name = &entry.name;
+            let path = info.skills_dir.join(name);
+            let default_path = default_dir.join(name);
+            let in_default = pool.iter().any(|record| {
+                record.domain == entry.domain
+                    && names_equal(&record.name, name)
+                    && same_path(Path::new(&record.target_path), &default_path)
+            }) && scan::is_skill_dir(&default_path);
+            let managed = if info.is_default() {
+                in_default
             } else {
-                is_enabled(reference.domain, &name)
+                is_enabled(entry.domain, name)
             };
-            let default_path = default_dir.join(&name);
-            let profile_path = info.skills_dir.join(&name);
-            let display_path = if !info.is_default() && enabled && profile_path.exists() {
-                profile_path.display().to_string()
-            } else {
-                default_path.display().to_string()
-            };
+            let local = scanned.iter().find(|(found, _)| names_equal(found, name));
+            let enabled = local.is_some() && !disabled.contains(name);
             let mut view = base_view(
                 name.clone(),
-                reference.domain,
-                entry,
-                Some(display_path),
-                true,
+                entry.domain,
+                Some(entry),
+                local.map(|(_, p)| p.display().to_string()),
+                in_default,
                 enabled,
                 false,
             );
-            apply_admission(&mut view, entry, enabled, os);
-            covered.push(name.clone());
+            apply_admission(&mut view, Some(entry), enabled, os);
+            if !managed
+                && local.is_some()
+                && (info.is_default() || !is_our_link(&path, &default_path))
+            {
+                view.blocked = Some("档案内已有同名未受管技能，请先处理本机副本".into());
+            } else if disabled.contains(name) {
+                view.blocked = Some("请先在 Hermes 的 skills.disabled 中取消禁用".into());
+            }
             out.push(view);
         }
 
         for (name, path) in scanned {
-            // 指向 default 共享副本的链接已由候选池覆盖。
-            if covered.iter().any(|existing| names_equal(existing, &name)) {
+            if library.is_some_and(|index| index.get_in_view(Domain::Lobster, &name).is_some())
+                || is_our_link(&path, &default_dir.join(&name))
+            {
                 continue;
             }
-            if is_our_link(&path, &default_dir.join(&name)) {
-                continue;
-            }
-            let entry = library.and_then(|index| index.get_in_view(Domain::Lobster, &name));
             let enabled = !disabled.contains(&name);
-            let in_library = entry.is_some();
-            let view = base_view(
-                name.clone(),
-                entry.map(|e| e.domain).unwrap_or(Domain::Lobster),
-                entry,
+            out.push(base_view(
+                name,
+                Domain::Lobster,
+                None,
                 Some(path.display().to_string()),
                 false,
                 enabled,
-                !in_library,
-            );
-            out.push(view);
+                true,
+            ));
         }
 
         Ok(out)
@@ -401,7 +410,7 @@ impl<'a> HermesService<'a> {
     // enable / disable
     // -----------------------------------------------------------------------
 
-    /// 为具名档案批量启用或禁用技能。
+    /// 单项、批量与预设共用逐项准入、安装和卸载逻辑。
     pub fn set_enabled(
         &self,
         profile: &str,
@@ -409,31 +418,40 @@ impl<'a> HermesService<'a> {
         enabled: bool,
     ) -> Result<Vec<HermesItem>> {
         let info = resolve_profile(&self.root, profile)?;
-        if info.is_default() {
-            return Err(CoreError::other(
-                "default 档案的技能由 `hermes:default` 部署记录表达；请用 `deploy`/`deploy undo` 维护",
-            ));
-        }
+        self.change_skills(&info, names, enabled)
+            .map(|(items, _)| items)
+    }
+
+    fn change_skills(
+        &self,
+        info: &ProfileInfo,
+        names: &[String],
+        enabled: bool,
+    ) -> Result<(Vec<HermesItem>, usize)> {
         let library = self.library()?.ok_or_else(|| {
             CoreError::other("尚未接入 SkillManagerVault：档案启用需要库内技能内容")
         })?;
         let disabled = read_disabled(&info.home);
-        let default_dir = self.default_skills_dir();
-
+        let scanned = scan_skill_dirs(&info.skills_dir);
+        let mut installed = 0;
         let mut items = Vec::new();
         for name in names {
-            let result = self.set_one(&info, &library, &disabled, &default_dir, name, enabled);
+            let result = self.set_one(info, &library, &disabled, &scanned, name, enabled);
             items.push(match result {
-                Ok(item) => item,
+                Ok((item, added)) => {
+                    installed += usize::from(added);
+                    item
+                }
                 Err(err) => HermesItem {
                     name: name.clone(),
                     ok: false,
-                    enabled: !enabled,
+                    enabled: scanned.iter().any(|(n, _)| names_equal(n, name))
+                        && !disabled.contains(name),
                     message: Some(err.to_string()),
                 },
             });
         }
-        Ok(items)
+        Ok((items, installed))
     }
 
     fn set_one(
@@ -441,111 +459,110 @@ impl<'a> HermesService<'a> {
         info: &ProfileInfo,
         library: &SkillIndex,
         disabled: &DisabledState,
-        default_dir: &Path,
+        scanned: &[(String, PathBuf)],
         name: &str,
         enabled: bool,
-    ) -> Result<HermesItem> {
+    ) -> Result<(HermesItem, bool)> {
         validate_skill_name(name)?;
-        let entry = library.get_in_view(Domain::Lobster, name).ok_or_else(|| {
-            CoreError::other(format!(
-                "技能不在龙虾库：lobster/{name}（档案共用库内技能内容）"
-            ))
-        })?;
-        let reference = entry.reference();
-        if let Some(reason) = &entry.manager_error {
+        let entry = library
+            .get_in_view(Domain::Lobster, name)
+            .ok_or_else(|| CoreError::other(format!("技能不在龙虾库：lobster/{name}")))?;
+        let name = &entry.name;
+        let dest = info.skills_dir.join(name);
+        let default_path = self.default_skills_dir().join(name);
+        let records = if info.is_default() {
+            self.state
+                .deployments_for(entry.domain, name)?
+                .into_iter()
+                .filter(|r| {
+                    is_hermes_pool_target(&r.target) && same_path(Path::new(&r.target_path), &dest)
+                })
+                .collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
+        let existing = if info.is_default() {
+            !records.is_empty()
+        } else {
+            self.state.hermes_enabled(&info.name, entry.domain, name)?
+        };
+        let state = link_state(&dest);
+        let legacy_link = !info.is_default() && is_our_link(&dest, &default_path);
+        if (!existing
+            && !legacy_link
+            && (state != LinkState::Missing
+                || scanned.iter().any(|(found, _)| names_equal(found, name))))
+            || (matches!(state, LinkState::Symlink(_)) && !legacy_link)
+        {
             return Err(CoreError::other(format!(
-                "管理资料读取失败，拒绝变更启用：{reason}"
+                "档案内已有同名未受管技能或链接，未改动：{}",
+                dest.display()
             )));
         }
-        let copy = default_dir.join(name);
-        if !copy.is_dir() {
+        let mut item = HermesItem {
+            name: name.clone(),
+            ok: true,
+            enabled,
+            message: None,
+        };
+        if !enabled {
+            if info.is_default() {
+                if existing {
+                    crate::deploy::compose::remove_path(&dest)?;
+                    for record in records {
+                        self.state
+                            .delete_deployment(entry.domain, name, &record.target)?;
+                    }
+                }
+            } else {
+                uninstall_profile_skill(&dest, &default_path, existing)?;
+                self.state
+                    .remove_hermes_enable(&info.name, entry.domain, name)?;
+            }
+            return Ok((item, false));
+        }
+        if let Some(reason) = disabled.error() {
             return Err(CoreError::other(format!(
-                "技能尚未部署到 default 档案：{reference}（其他档案共用 default 的库内容）"
+                "档案配置读取失败，未改动：{reason}"
             )));
         }
-
-        let admission = policy::support_admission(entry, &Target::HermesDefault, current_os());
-        let existing = self
-            .state
-            .hermes_enabled(&info.name, entry.domain, name)?;
-        let link = info.skills_dir.join(name);
-
-        if enabled {
-            if let Some(reason) = disabled.error() {
-                return Err(CoreError::other(format!(
-                    "档案配置读取失败，启用状态不作有效结论，未改动：{reason}"
-                )));
+        if disabled.contains(name) {
+            return Err(CoreError::other(format!(
+                "该档案的 Hermes 配置（skills.disabled）将 {name} 列为禁用；请在 Hermes 中取消禁用后再启用"
+            )));
+        }
+        if let Admission::Unsupported(reason) =
+            policy::support_admission(entry, &Target::HermesDefault, current_os())
+        {
+            if !existing {
+                return Err(CoreError::other(format!("禁止新增启用：{reason}")));
             }
-            if disabled.contains(name) {
-                return Err(CoreError::other(format!(
-                    "该档案的 Hermes 配置（skills.disabled）将 {name} 列为禁用；请在 Hermes 中取消禁用后再启用"
-                )));
-            }
-            let mut message = None;
-            if let Admission::Unsupported(reason) = &admission {
-                if !existing {
-                    return Err(CoreError::other(format!("禁止新增启用：{reason}")));
-                }
-                message = Some(format!("支持范围已收窄，已有启用保留并警告：{reason}"));
-            }
-            if !copy.is_dir() {
-                return Err(CoreError::other(format!(
-                    "default 档案的共享副本缺失：{}（请先重新部署）",
-                    copy.display()
-                )));
-            }
-            match link_state(&link) {
-                LinkState::Real if existing => {
-                    // 已是本管理器登记的实体拷贝：保持与 default 池内容一致（保留 .usage.json）。
-                    if hash_dir_excluding_sidecars(&link)? != hash_dir_excluding_sidecars(&copy)? {
-                        replace_dir_from(&copy, &link)?;
-                    }
-                }
-                LinkState::Real => {
-                    return Err(CoreError::other(format!(
-                        "档案目录已有同名技能（非本管理器安装的副本），未改动：{}",
-                        link.display()
-                    )));
-                }
-                LinkState::Symlink(target) if !existing && !same_path(&target, &copy) => {
-                    return Err(CoreError::other(format!(
-                        "档案内已有同名链接指向其他位置，未改动：{}",
-                        link.display()
-                    )));
-                }
-                LinkState::Missing | LinkState::Symlink(_) => {
-                    if matches!(link_state(&link), LinkState::Symlink(_)) {
-                        std::fs::remove_file(&link)
-                            .map_err(|err| CoreError::io(link.clone(), err))?;
-                    }
-                    replace_dir_from(&copy, &link)?;
-                }
-            }
+            item.message = Some(format!("支持范围已收窄，已有启用保留并警告：{reason}"));
+        }
+        let added = !scan::is_skill_dir(&dest);
+        let (composed, _) = install_profile_copy(entry, &dest)?;
+        if info.is_default() {
+            let target = match records.first() {
+                Some(record) => record.target.parse::<Target>()?,
+                None => Target::HermesDefault,
+            };
+            self.state
+                .upsert_deployment(&crate::deploy::apply::record_ok(
+                    entry.domain,
+                    name,
+                    &target,
+                    &dest,
+                    &composed,
+                    crate::deploy::apply::now_iso(),
+                ))?;
+        } else {
             self.state
                 .set_hermes_enable(&info.name, entry.domain, name)?;
-            return Ok(HermesItem {
-                name: name.to_string(),
-                ok: true,
-                enabled: true,
-                message,
-            });
         }
-
-        uninstall_profile_skill(&link, &copy, existing)?;
-        self.state
-            .remove_hermes_enable(&info.name, entry.domain, name)?;
-        Ok(HermesItem {
-            name: name.to_string(),
-            ok: true,
-            enabled: false,
-            message: None,
-        })
+        Ok((item, added))
     }
 
-    /// 为具名档案按龙虾预设一键启用或禁用。
-    ///
-    /// - 启用：预设成员若尚未安装到 `hermes:default`，先静默部署到 `hermes:default`，再仅为当前档案启用（不扩散到其他档案）。
-    /// - 禁用：仅禁用当前档案中的该预设成员，保留 `hermes:default` 共享副本与其他档案启用状态。
+    /// 具名档案预设只安装或卸载该档案的成员。
     pub fn set_preset_enabled(
         &self,
         profile: &str,
@@ -563,136 +580,7 @@ impl<'a> HermesService<'a> {
         })?;
         let preset = crate::preset::manage::get(vault_root, Domain::Lobster, preset_id)?;
         let names: Vec<String> = preset.members.iter().map(|m| m.name.clone()).collect();
-        let default_dir = self.default_skills_dir();
-
-        let mut installed = 0usize;
-        let mut items = Vec::new();
-
-        if enabled {
-            let library = SkillIndex::build(vault_root)?;
-            let pool = installed_hermes_skills(self.state);
-            let to_install: Vec<SkillRef> = names
-                .iter()
-                .filter(|name| {
-                    !(default_dir.join(name).is_dir()
-                        && pool.iter().any(|r| names_equal(&r.name, name)))
-                })
-                .map(|name| {
-                    library
-                        .get_in_view(Domain::Lobster, name)
-                        .map(|entry| entry.reference())
-                        .unwrap_or_else(|| SkillRef {
-                            domain: Domain::Lobster,
-                            name: name.clone(),
-                        })
-                })
-                .collect();
-
-            let mut deploy_failures: std::collections::HashMap<String, String> =
-                std::collections::HashMap::new();
-            if !to_install.is_empty() {
-                let deploy = crate::deploy::apply::DeploymentService::new(
-                    vault_root.to_path_buf(),
-                    self.resolver,
-                    self.state,
-                );
-                let report = deploy.deploy_to(&to_install, &[Target::HermesDefault])?;
-                installed = report.items.len();
-                for failure in report.failures {
-                    if let Some(skill) = failure.skill {
-                        let key = skill
-                            .split_once('/')
-                            .map(|(_, name)| name)
-                            .unwrap_or(&skill)
-                            .to_lowercase();
-                        deploy_failures.insert(key, failure.message);
-                    }
-                }
-            }
-
-            let disabled = read_disabled(&info.home);
-            for name in &names {
-                if let Some(msg) = deploy_failures.get(&name.to_lowercase()) {
-                    if !default_dir.join(name).is_dir() {
-                        items.push(HermesItem {
-                            name: name.clone(),
-                            ok: false,
-                            enabled: false,
-                            message: Some(msg.clone()),
-                        });
-                        continue;
-                    }
-                }
-                let item = match self.set_one(&info, &library, &disabled, &default_dir, name, true)
-                {
-                    Ok(item) => item,
-                    Err(err) => HermesItem {
-                        name: name.clone(),
-                        ok: false,
-                        enabled: false,
-                        message: Some(err.to_string()),
-                    },
-                };
-                items.push(item);
-            }
-        } else {
-            let library = SkillIndex::build(vault_root)?;
-            let disabled = read_disabled(&info.home);
-            for name in &names {
-                let in_lobster = self
-                    .state
-                    .hermes_enabled(&info.name, Domain::Lobster, name)?;
-                let in_shared = self
-                    .state
-                    .hermes_enabled(&info.name, Domain::Shared, name)?;
-                let in_state = in_lobster || in_shared;
-                let link = info.skills_dir.join(name);
-                let state = link_state(&link);
-                if !in_state && matches!(state, LinkState::Missing) {
-                    continue;
-                }
-                let item = if library.get_in_view(Domain::Lobster, name).is_some()
-                    && default_dir.join(name).is_dir()
-                {
-                    match self.set_one(&info, &library, &disabled, &default_dir, name, false) {
-                        Ok(item) => item,
-                        Err(err) => HermesItem {
-                            name: name.clone(),
-                            ok: false,
-                            enabled: true,
-                            message: Some(err.to_string()),
-                        },
-                    }
-                } else {
-                    match uninstall_profile_skill(&link, &default_dir.join(name), in_state) {
-                        Ok(()) => {
-                            if in_lobster {
-                                self.state
-                                    .remove_hermes_enable(&info.name, Domain::Lobster, name)?;
-                            }
-                            if in_shared {
-                                self.state
-                                    .remove_hermes_enable(&info.name, Domain::Shared, name)?;
-                            }
-                            HermesItem {
-                                name: name.to_string(),
-                                ok: true,
-                                enabled: false,
-                                message: None,
-                            }
-                        }
-                        Err(err) => HermesItem {
-                            name: name.clone(),
-                            ok: false,
-                            enabled: true,
-                            message: Some(err.to_string()),
-                        },
-                    }
-                };
-                items.push(item);
-            }
-        }
-
+        let (items, installed) = self.change_skills(&info, &names, enabled)?;
         let changed = items.iter().filter(|item| item.ok).count();
         Ok(HermesPresetOutcome {
             profile: info.name,
@@ -706,18 +594,26 @@ impl<'a> HermesService<'a> {
     }
 }
 
-/// default 技能目录中实际启用（未被 Hermes 禁用）的技能数。
-fn count_default_enabled(root: &Path, disabled: &DisabledState) -> usize {
-    scan_skill_dirs(&root.join("skills"))
-        .into_iter()
-        .filter(|(name, _)| !disabled.contains(name))
-        .count()
-}
-
-/// 部署目标是否表示「已安装进 Hermes」。
-/// Agent `hermes` 与 `hermes:default` 是同一次安装的记录名，不是两套列表。
-fn is_hermes_install(target: &str) -> bool {
-    is_hermes_pool_target(target)
+/// 按 Hermes 和当前操作系统合成，始终以库为准，不从 default 读取内容。
+pub(crate) fn install_profile_copy(
+    entry: &SkillEntry,
+    dest: &Path,
+) -> Result<(crate::deploy::ComposedArtifact, bool)> {
+    if let Some(reason) = &entry.manager_error {
+        return Err(CoreError::other(format!("管理资料读取失败：{reason}")));
+    }
+    let composed = compose_skill(
+        &entry.dir,
+        Some(HERMES_AGENT_KEY),
+        current_os(),
+        entry.comment.as_deref(),
+    )?;
+    let changed = matches!(link_state(dest), LinkState::Symlink(_))
+        || hash_dir_excluding_sidecars(dest)?.as_deref() != Some(composed.artifact_hash.as_str());
+    if changed {
+        write_profile_artifact(dest, &composed.files)?;
+    }
+    Ok((composed, changed))
 }
 
 /// 移除本管理器为具名档案安装的启用拷贝（实体目录或遗留符号链接）。
@@ -726,7 +622,7 @@ fn is_hermes_install(target: &str) -> bool {
 fn uninstall_profile_skill(link: &Path, copy: &Path, in_state: bool) -> Result<()> {
     match link_state(link) {
         LinkState::Missing => Ok(()),
-        LinkState::Symlink(_) if in_state || is_our_link(link, copy) => {
+        LinkState::Symlink(_) if is_our_link(link, copy) => {
             std::fs::remove_file(link).map_err(|err| CoreError::io(link, err))
         }
         LinkState::Symlink(_) => Err(CoreError::other(format!(
@@ -743,98 +639,26 @@ fn uninstall_profile_skill(link: &Path, copy: &Path, in_state: bool) -> Result<(
     }
 }
 
-/// 库内容写入 Hermes default 之后，刷新各具名档案中的启用拷贝（以库为唯一真值直接按库覆盖）。
-/// `.usage.json` 不参与对比，覆盖时保留，以便 `hermes curator lock` 继续有效。
-pub fn refresh_named_profile_copies(
-    state: &StateStore,
-    hermes_root: &Path,
-    name: &str,
-    source: &Path,
-    _previous_content_hash: Option<&str>,
-    _overwrite: bool,
-) -> Result<Vec<String>> {
-    let notes = Vec::new();
-    if !source.is_dir() {
-        return Ok(notes);
-    }
-    let mut profiles = Vec::new();
-    for domain in [Domain::Lobster, Domain::Shared] {
-        for profile in state.hermes_profiles_enabling(domain, name)? {
-            if !profiles.contains(&profile) {
-                profiles.push(profile);
-            }
-        }
-    }
-    for profile in profiles {
-        let Ok(info) = resolve_profile(hermes_root, &profile) else {
-            continue;
-        };
-        if info.is_default() {
-            continue;
-        }
-        let dest = info.skills_dir.join(name);
-        match link_state(&dest) {
-            LinkState::Symlink(_) | LinkState::Missing => {
-                replace_dir_from(source, &dest)?;
-                continue;
-            }
-            LinkState::Real => {}
-        }
-        let dest_hash = hash_dir_excluding_sidecars(&dest)?;
-        let source_hash = hash_dir_excluding_sidecars(source)?;
-        if dest_hash.as_deref() != source_hash.as_deref() {
-            replace_dir_from(source, &dest)?;
-        }
-    }
-    Ok(notes)
-}
-
-/// 从 Hermes default 卸载某技能时，同时去掉各具名档案中本管理器安装的启用拷贝与名单。
+/// 仅在删除、归档或退出龙虾域时清理具名副本，撤销 default 不级联。
 pub fn remove_named_profile_copies(
     state: &StateStore,
     hermes_root: &Path,
-    name: &str,
+    reference: &SkillRef,
 ) -> Result<()> {
+    if !reference.domain.visible_in(Domain::Lobster) {
+        return Ok(());
+    }
+    let name = &reference.name;
     let copy = hermes_root.join("skills").join(name);
-    for domain in [Domain::Lobster, Domain::Shared] {
-        for profile in state.hermes_profiles_enabling(domain, name)? {
-            let Ok(info) = resolve_profile(hermes_root, &profile) else {
-                let _ = state.remove_hermes_enable(&profile, domain, name)?;
-                continue;
-            };
-            if info.is_default() {
-                continue;
+    for profile in state.hermes_profiles_enabling(reference.domain, name)? {
+        if let Ok(info) = resolve_profile(hermes_root, &profile) {
+            if !info.is_default() {
+                uninstall_profile_skill(&info.skills_dir.join(name), &copy, true)?;
             }
-            let dest = info.skills_dir.join(name);
-            uninstall_profile_skill(&dest, &copy, true)?;
-            state.remove_hermes_enable(&profile, domain, name)?;
         }
+        state.remove_hermes_enable(&profile, reference.domain, name)?;
     }
     Ok(())
-}
-
-/// 各档案共用的候选池：已从龙虾库或共享域安装进 Hermes 的技能。
-fn installed_hermes_skills(state: &StateStore) -> Vec<SkillRef> {
-    let mut references = Vec::new();
-    let mut seen: Vec<String> = Vec::new();
-    let Ok(records) = state.deployments() else {
-        return references;
-    };
-    for record in records {
-        if !record.domain.visible_in(Domain::Lobster) || !is_hermes_install(&record.target) {
-            continue;
-        }
-        let reference = record.reference();
-        if seen
-            .iter()
-            .any(|existing| names_equal(existing, &reference.name))
-        {
-            continue;
-        }
-        seen.push(reference.name.clone());
-        references.push(reference);
-    }
-    references
 }
 
 /// 构造一个基础视图（不含支持收窄结论）。
@@ -1065,6 +889,82 @@ mod tests {
     }
 
     #[test]
+    fn direct_install_and_disable_without_default_or_other_profiles() {
+        let home = tempfile::TempDir::new().unwrap();
+        let root = home.path().join("hermes");
+        let vault = home.path().join("vault");
+        for id in ["a", "b"] {
+            let dir = root.join("profiles").join(id);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("config.yaml"), "model: test\n").unwrap();
+        }
+        let local = root.join("profiles/a/skills/aaa");
+        for dir in [
+            vault.join("lobster/zulu"),
+            vault.join("shared/middle"),
+            vault.join("code/code-only"),
+            local.clone(),
+        ] {
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("SKILL.md"), "# test\n").unwrap();
+        }
+        let state = StateStore::open_in_memory().unwrap();
+        let resolver = TargetResolver::new(
+            home.path(),
+            crate::deploy::targets::AgentCatalog::embedded(),
+        );
+        let service = HermesService::new(root.clone(), Some(vault), &resolver, &state);
+        let list = service.list("a", &SearchQuery::default()).unwrap();
+        assert_eq!(
+            list.skills
+                .iter()
+                .map(|s| s.name.as_str())
+                .collect::<Vec<_>>(),
+            ["middle", "zulu", "aaa"]
+        );
+        assert!(list.skills[2].needs_adoption);
+        assert!(!list.skills[1].enabled && !list.skills[1].in_default_pool);
+        let names = ["zulu".to_owned(), "middle".to_owned()];
+        let copy = root.join("profiles/a/skills/zulu");
+        assert!(!copy.exists());
+        assert!(
+            service
+                .set_enabled("a", &names, true)
+                .unwrap()
+                .iter()
+                .all(|i| i.ok)
+        );
+        assert!(copy.join("SKILL.md").is_file() && !copy.is_symlink());
+        assert!(!root.join("skills").exists() && !root.join("profiles/b/skills").exists());
+        assert!(state.deployments().unwrap().is_empty());
+        assert!(
+            service
+                .set_enabled("default", &names, true)
+                .unwrap()
+                .iter()
+                .all(|i| i.ok)
+        );
+        assert!(root.join("skills/zulu/SKILL.md").exists());
+        assert!(
+            service
+                .set_enabled("default", &names, false)
+                .unwrap()
+                .iter()
+                .all(|i| i.ok)
+        );
+        assert!(copy.exists());
+        assert!(
+            service
+                .set_enabled("a", &names, false)
+                .unwrap()
+                .iter()
+                .all(|i| i.ok)
+        );
+        assert!(!copy.exists() && local.exists());
+        assert!(state.hermes_enables("a").unwrap().is_empty());
+    }
+
+    #[test]
     fn query_matching_and_tag_linkage() {
         let view = ProfileSkillView {
             deployment_blocks: Default::default(),
@@ -1114,7 +1014,6 @@ mod tests {
             tag_candidates(&[view], &CategoryFilter::Named("运维".to_string())),
             vec!["net".to_string(), "ops".to_string()]
         );
-        let _ = installed_hermes_skills(&StateStore::open_in_memory().unwrap());
     }
 
     #[test]

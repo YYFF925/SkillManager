@@ -731,7 +731,7 @@ export interface HermesSkillView {
   /** 库内引用（`lobster/<名>`）；不在库内为 undefined。 */
   library_skill?: string;
   in_library: boolean;
-  /** 已部署到 default 档案（档案共用库内容的来源）。 */
+  /** default 是否已有受管副本，不影响当前档案的启用。 */
   in_default_pool: boolean;
   enabled: boolean;
   /** 档案自有、尚未收编（未受管）的技能。 */
@@ -831,7 +831,7 @@ export async function hermesList(
   return invoke<HermesSkillsView>("hermes_list", { profile, ...query });
 }
 
-/** 为某具名档案明确启用技能。 */
+/** 安装并启用所选档案的技能。 */
 export async function hermesEnable(
   profile: string,
   names: string[],
@@ -839,7 +839,7 @@ export async function hermesEnable(
   return invoke<HermesToggleView>("hermes_enable", { profile, names });
 }
 
-/** 为某具名档案禁用技能。 */
+/** 禁用并卸载所选档案的受管副本。 */
 export async function hermesDisable(
   profile: string,
   names: string[],
@@ -847,7 +847,7 @@ export async function hermesDisable(
   return invoke<HermesToggleView>("hermes_disable", { profile, names });
 }
 
-/** 为某具名档案按龙虾预设一键启用（未安装到 default 则静默补装）。 */
+/** 为某具名档案按龙虾预设一键启用（仅安装到当前档案）。 */
 export async function hermesEnablePreset(
   profile: string,
   presetId: string,

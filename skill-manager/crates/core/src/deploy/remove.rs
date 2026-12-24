@@ -7,7 +7,6 @@ use std::path::PathBuf;
 use serde::Serialize;
 
 use crate::deploy::compose::remove_path;
-use crate::deploy::policy::is_hermes_pool_target;
 use crate::domain::{Domain, SkillRef};
 use crate::error::{CoreError, Result};
 use crate::output::ItemError;
@@ -52,9 +51,6 @@ impl DeploymentService<'_> {
 
                 let path = PathBuf::from(&record.target_path);
                 let result = (|| -> Result<()> {
-                    if is_hermes_pool_target(&record.target) {
-                        self.remove_hermes_profile_copies(&reference.name)?;
-                    }
                     remove_path(&path)?;
                     self.state
                         .delete_deployment(reference.domain, &reference.name, &target_str)
@@ -85,15 +81,15 @@ impl DeploymentService<'_> {
     /// 删库清理（删库与上游删除共用）：逐项移除受管部署副本并清理本机记录。
     pub fn cleanup_deployments(&self, reference: &SkillRef) -> Result<DeployReport> {
         let mut report = DeployReport::default();
+        if let Err(err) = self.remove_hermes_profile_copies(reference) {
+            report.push_failure(ItemError::from_error(&err).skill(reference.to_string()));
+        }
         for record in self
             .state
             .deployments_for(reference.domain, &reference.name)?
         {
             let path = PathBuf::from(&record.target_path);
             let result = (|| -> Result<()> {
-                if is_hermes_pool_target(&record.target) {
-                    self.remove_hermes_profile_copies(&record.name)?;
-                }
                 remove_path(&path)?;
                 self.state
                     .delete_deployment(reference.domain, &record.name, &record.target)
@@ -219,13 +215,11 @@ impl DeploymentService<'_> {
         let records = self
             .state
             .deployments_for(reference.domain, &reference.name)?;
+        self.remove_hermes_profile_copies(reference)?;
         let mut removed = Vec::new();
         for record in records {
             let path = PathBuf::from(&record.target_path);
             let target_str = record.target.clone();
-            if is_hermes_pool_target(&target_str) {
-                self.remove_hermes_profile_copies(&reference.name)?;
-            }
             remove_path(&path)?;
             self.state
                 .delete_deployment(reference.domain, &reference.name, &target_str)
@@ -306,9 +300,6 @@ impl DeploymentService<'_> {
         let mut cleanup = Vec::new();
         for record in to_remove {
             let path = PathBuf::from(&record.target_path);
-            if is_hermes_pool_target(&record.target) {
-                self.remove_hermes_profile_copies(&entry.name)?;
-            }
             remove_path(&path)?;
             self.state
                 .delete_deployment(Domain::Shared, &record.name, &record.target)?;
@@ -323,8 +314,7 @@ impl DeploymentService<'_> {
             });
         }
         if dropped == Domain::Lobster {
-            self.state
-                .remove_all_hermes_enables_for(Domain::Shared, &entry.name)?;
+            self.remove_hermes_profile_copies(reference)?;
         }
 
         if let Some(parent) = target_dir.parent() {

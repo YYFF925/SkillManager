@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::deploy::compose::{
-    ComposedArtifact, compose_skill, hash_dir_excluding_sidecars, write_artifact,
+    ComposedArtifact, compose_skill, write_artifact,
 };
-use crate::deploy::policy::{self, Admission, is_hermes_pool_target};
+use crate::deploy::policy::{self, Admission};
 use crate::deploy::targets::{TargetResolution, TargetResolver};
 use crate::domain::{Domain, SkillRef, Target, names_equal};
 use crate::error::Result;
@@ -307,8 +307,11 @@ impl<'a> DeploymentService<'a> {
             "deployed"
         };
 
-        let previous_hash = hash_dir_excluding_sidecars(&copy_path)?;
-        write_artifact(&copy_path, &composed.files)?;
+        if policy::is_hermes_pool_target(&target.as_str()) {
+            super::compose::write_profile_artifact(&copy_path, &composed.files)?;
+        } else {
+            write_artifact(&copy_path, &composed.files)?;
+        }
         let record = record_ok(
             entry.domain,
             &entry.name,
@@ -318,22 +321,6 @@ impl<'a> DeploymentService<'a> {
             now_iso(),
         );
         self.state.upsert_deployment(&record)?;
-        if is_hermes_pool_target(&target.as_str()) {
-            let notes = self.refresh_hermes_profile_copies(
-                &entry.name,
-                &copy_path,
-                previous_hash.as_deref(),
-                true,
-            )?;
-            if !notes.is_empty() {
-                let extra = notes.join("\n");
-                message = Some(match message {
-                    Some(existing) => format!("{existing}\n{extra}"),
-                    None => extra,
-                });
-            }
-        }
-
         Ok(PairOutcome::Done(DeployItemView {
             skill: reference.to_string(),
             target: target.as_str(),
@@ -345,28 +332,11 @@ impl<'a> DeploymentService<'a> {
         }))
     }
 
-    pub(crate) fn refresh_hermes_profile_copies(
-        &self,
-        name: &str,
-        source: &Path,
-        previous_hash: Option<&str>,
-        overwrite: bool,
-    ) -> Result<Vec<String>> {
-        crate::hermes::enables::refresh_named_profile_copies(
-            self.state,
-            &crate::hermes::hermes_home(self.resolver.home()),
-            name,
-            source,
-            previous_hash,
-            overwrite,
-        )
-    }
-
-    pub(crate) fn remove_hermes_profile_copies(&self, name: &str) -> Result<()> {
+    pub(crate) fn remove_hermes_profile_copies(&self, reference: &SkillRef) -> Result<()> {
         crate::hermes::enables::remove_named_profile_copies(
             self.state,
             &crate::hermes::hermes_home(self.resolver.home()),
-            name,
+            reference,
         )
     }
 }

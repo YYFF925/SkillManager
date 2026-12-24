@@ -113,6 +113,9 @@ pub fn compose_skill(
 
     let files: Vec<ComposedFile> = merged
         .into_iter()
+        .filter(|(rel, _)| {
+            agent != Some(crate::deploy::HERMES_AGENT_KEY) || !is_hermes_sidecar_rel(rel)
+        })
         .map(|(rel, bytes)| ComposedFile { rel, bytes })
         .collect();
     let artifact_hash = hash_files(&files);
@@ -631,6 +634,15 @@ pub fn replace_dir_from(source: &Path, dest: &Path) -> Result<()> {
             source.display()
         )));
     }
+    let files: Vec<_> = collect_dir_files(source, false)?
+        .into_iter()
+        .map(|(rel, bytes)| ComposedFile { rel, bytes })
+        .collect();
+    write_profile_artifact(dest, &files)
+}
+
+/// 每个档案独立保留 Hermes 使用记录，不从库或其他档案导入锁。
+pub(crate) fn write_profile_artifact(dest: &Path, files: &[ComposedFile]) -> Result<()> {
     let preserve_usage = match std::fs::symlink_metadata(dest) {
         Ok(meta) if meta.file_type().is_symlink() => None,
         Ok(_) => {
@@ -640,26 +652,25 @@ pub fn replace_dir_from(source: &Path, dest: &Path) -> Result<()> {
                     rel: HERMES_SKILL_SIDECAR.to_string(),
                     bytes,
                 }),
-                Err(_) => None,
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+                Err(err) => return Err(CoreError::io(usage, err)),
             }
         }
-        Err(_) => None,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+        Err(err) => return Err(CoreError::io(dest, err)),
     };
-    let mut files: Vec<ComposedFile> = collect_dir_files(source, false)?
-        .into_iter()
-        .filter(|(rel, _)| !is_hermes_sidecar_rel(rel))
-        .map(|(rel, bytes)| ComposedFile { rel, bytes })
-        .collect();
-    if let Some(usage) = preserve_usage {
-        files.retain(|file| file.rel != HERMES_SKILL_SIDECAR);
-        files.push(usage);
-        files.sort_by(|a, b| a.rel.cmp(&b.rel));
-    }
-    write_artifact(dest, &files)
+    write_files(
+        dest,
+        files.iter().filter(|file| !is_hermes_sidecar_rel(&file.rel)).chain(preserve_usage.iter()),
+    )
 }
 
 /// 把产物写入目标目录：先写同父目录临时目录，再整体替换。
 pub fn write_artifact(target_dir: &Path, files: &[ComposedFile]) -> Result<()> {
+    write_files(target_dir, files.iter())
+}
+
+fn write_files<'a>(target_dir: &Path, files: impl Iterator<Item = &'a ComposedFile>) -> Result<()> {
     let parent = target_dir
         .parent()
         .ok_or_else(|| CoreError::other(format!("部署目标没有父目录：{}", target_dir.display())))?;

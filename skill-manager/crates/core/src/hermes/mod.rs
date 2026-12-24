@@ -1,6 +1,6 @@
 //! Hermes 档案接入（US6，T056～T060）。
 //!
-//! 单 Hermes 根下的档案发现、default 部署候选池、外部启用协议与本机启用名单。
+//! 单 Hermes 根下的档案发现、龙虾库候选、外部启用协议与本机启用名单。
 //! 协议事实与核实结论见 `specs/002-skill-management/research.md` §五。
 
 pub mod adopt;

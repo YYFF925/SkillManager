@@ -122,7 +122,9 @@ hermes enable <profile> <name>... | hermes disable <profile> <name>...
 hermes enable-preset <profile> <preset-id> | hermes disable-preset <profile> <preset-id>
 ```
 
-只管理现有单根下的档案技能；default 部署与其他档案明确启用分开。具名档案启用写入独立实体拷贝（不是符号链接）；禁用只删该档案拷贝，不改 default 池。启用沿用龙虾域/支持声明，新内容不重置已有选择。
+`list` 输入现有档案名，按已入库、未入库两组返回，各组按名称升序。未安装的库内项有 `library_skill`、`in_library=true`、`enabled=false`，没有本机 `path`。`in_default_pool` 仅描述默认档案。未入库项有 `needs_adoption=true`，不允许直接启停。
+
+`enable` 和 `disable` 接受 default 或具名档案及一个或多个技能名。只安装或卸载所选档案的副本，不要求已有 default 部署。预设命令只接受具名档案，`installed` 为这次成功新装到该档案的数量。逐项返回 `name`、`ok`、`enabled`，失败项的 `message` 解释原因，`changed` 沿用成功项数。无目标限制的 `deploy sync` 也处理具名档案，结果中的 `hermes:<档案名>` 用于识别该副本，不增加可传给 `deploy to` 的目标类型。
 `HERMES_HOME` 必须指向 Hermes 根（含 `skills/` 与 `profiles/`），不要设成某个 `profiles/<档案>`；指错时查找其他档案报「档案不存在」并提示应改成根目录，不自动回退。
 `read` 只读该档案的实际技能正文或目录内文件；不要求先收编，不改变库、部署或启用名单。
 `hermes identity` 已撤回：各档案 `SOUL.md` 由 Hermes 自身管理；命令仍可调用但拒绝执行并说明原因，不写库内源、不覆盖本机 SOUL。

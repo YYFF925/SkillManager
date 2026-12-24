@@ -8,11 +8,11 @@
 - 未受管技能：先读正文、辅助文件和依赖，再用 `skill adopt hermes` 或 `skill adopt-hermes <profile> <name>` 收编。具体参数先查 CLI 参考与 `--help`。收编后在库内完善注释、分类、标签和支持范围。
 - 同名遗留目录：先确认记录实际指向、是否受管和是否有独有内容。不能先按名称批量删除。用户要求恢复副本中的某段经验时，先展示差异与范围，再把明确保留的内容作为一次库内 CLI 修改完成；不自动整份反向覆盖。
 
-## default 技能池与具名档案
+## 按档案安装与卸载
 
-1. 技能先部署到 `hermes:default`。
-2. 具名档案通过 `hermes enable <profile> <name>` / `hermes disable <profile> <name>` 管理启用。
-3. 库内更新后 `deploy sync` 刷新 default 及已启用档案的受管内容，不为其他档案自动启用新技能。
+1. 用 `hermes list <profile>` 直接查看龙虾库与共享技能，未入库的档案自有技能排在后面。无需先部署到 `hermes:default`。
+2. 默认和具名档案都通过 `hermes enable <profile> <name>` / `hermes disable <profile> <name>` 安装或卸载当前档案的副本。
+3. 库内更新后 `deploy sync` 刷新已安装的默认和具名档案副本，不为其他档案自动启用新技能。
 4. 具名档案使用实体副本；不要把部署改成符号链接，也不要把 `HERMES_HOME` 设成某个具名档案来冒充根目录。
 
 SkillManager 不管理 Hermes 的 SOUL、config、人格或档案生命周期。技能助手的日常维护授权不包含顺带修改审批配置、升级 Hermes 或重启网关。

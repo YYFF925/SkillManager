@@ -124,7 +124,7 @@ pub fn hermes_list(
     })
 }
 
-/// 为某具名档案明确启用技能。
+/// 安装并启用所选档案的技能。
 pub fn hermes_enable(
     runtime: &HostRuntime,
     profile: String,
@@ -133,7 +133,7 @@ pub fn hermes_enable(
     toggle(runtime, profile, names, true)
 }
 
-/// 为某具名档案禁用技能。
+/// 禁用并卸载所选档案的受管副本。
 pub fn hermes_disable(
     runtime: &HostRuntime,
     profile: String,
@@ -162,7 +162,7 @@ fn toggle(
     })
 }
 
-/// 为某具名档案按龙虾预设一键启用（未安装到 default 则静默补装）。
+/// 为某具名档案按龙虾预设一键启用（仅安装到当前档案）。
 pub fn hermes_enable_preset(
     runtime: &HostRuntime,
     profile: String,

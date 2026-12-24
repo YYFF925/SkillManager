@@ -413,3 +413,10 @@ GUI 实操：开发模式已启动设置页供核对滚动；发行包未再做�
 - 7-Zip 解包成功，包内桌面程序文件版本为 0.1.17，包内 CLI 输出 `skill-manager 0.1.17`；包内 CLI 对包含 `.cursor`、`.agents` 的隔离真实来源预览仅列出 maintenance / hermes 两个技能。
 - 未覆盖本机已安装应用或修改用户真实 Vault。本轮完成安装包与包内 CLI 验证，未进行交互式安装或桌面 GUI 启动验收。
 - SHA-256：`ffb8cecd8838f5b38e5c90e0580ef13c507f5c67fb3de992a6fd04b3cb0757f2`。
+
+## Hermes 按档案直接安装（2026-12-23，T164～165）
+
+- 对照 002 FR-026～028 和 001 FR-023。重新导出原型 05、06、21、22、30，渲染检查无破图或横向溢出，查看 05 确认档案卡片保留开关、移除快捷部署图标。
+- Windows 下用实际编译的命令行程序设置临时 Git 技能库、独立 `--state-dir` 和临时 `HERMES_HOME`，建立 blank、drawing、locked 三个档案。默认技能目录不存在时，库内与共享技能按名称排在本机 aaa 之前，编码库独有项不出现。验证批量安装、Hermes 覆盖文件、同名保护、配置禁用、支持收窄、单项禁用及预设只改当前档案。验证具名副本在无默认部署时能按引用同步，默认和具名档案同时安装时各自保留使用记录，关闭默认开关或撤销 Hermes Agent 部署不影响其他助手，禁用后同步不复装，归档及删除清理对应受管目录。未接触真实用户档案。
+- `npm run build`、`cargo check -p skill-manager-desktop` 成功。`npm test -- --maxWorkers=4 --minWorkers=1` 通过 28 个文件共 127 项，包括 Hermes 页 6 项。与桌面全量编译并行的一轮中只读详情测试等待超时，编译结束后限并发重跑全部通过。
+- `cargo test -p skill-manager-core --lib -- hermes deploy:: --skip link_state_and_our_link_detection --skip absolute_dir_requires_absolute_path` 通过 43 项，包括真实临时目录的直接安装与卸载测试。未排除时两项既有用例在 Windows 失败，分别为创建符号链接缺权限（1314）和 Unix 绝对路径假设。`cli_hermes` 集成测试编译通过，通用集成夹具因 Windows 无法隔离用户主目录在首组 `cli_archive` 主动中止，未绕过保护。上述隔离命令实测不等同于完整集成套件或安装版桌面验收。未打包、未发布。

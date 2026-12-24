@@ -207,10 +207,11 @@ hermes list <profile> [--query <text>] [--category <c> | --uncategorized] [--tag
 hermes read <profile> <name> [--file <path>]
 hermes enable <profile> <name>...
 hermes disable <profile> <name>...
+hermes enable-preset <profile> <preset-id> | hermes disable-preset <profile> <preset-id>
 ```
 
 `default` 档案即部署记录（`hermes:default`）；其他档案的启用是本机状态，内容更新不重置。
-具名档案 `enable` 写入独立实体拷贝（不是符号链接）；`disable` 只删该档案拷贝，不改 default 池。
+各档案直接列出龙虾库和共享技能，未入库项在后。`enable` 从库安装到所选档案，`disable` 仅卸载该档案的受管副本。具名档案预设也只影响当前助手，无需先安装到 default。
 `HERMES_HOME` 必须指向 Hermes 根（含 `skills/` 与 `profiles/`），不要设成某个 `profiles/<档案>`。
 `read` 读取档案内实际正文或文件，未入库技能也可先查看；阅读不收编，不改变库、部署或启用名单。
 各档案 `SOUL.md` 由 Hermes 自身管理；不要用 Skill Manager 改 SOUL。`hermes identity` 已撤回，调用会失败。

@@ -1,7 +1,7 @@
 //! `hermes` 子命令：本机单 Hermes 根下的档案与技能启用（T060 / T145）。
 //!
 //! 参数与输出遵循 `specs/002-skill-management/contracts/cli.md`；业务规则全部在 core。
-//! default 档案由 `hermes:default` 部署记录表达（`deploy` 维护）；其他档案在此明确启停。
+//! default 档案由 `hermes:default` 部署记录表达；各档案都可直接启停。
 //! 不提供档案创建/删除/改名、活动切换或多实例。`SOUL.md` 改由 Hermes 自身管理，不再由此覆盖。
 
 use std::path::PathBuf;
@@ -26,11 +26,11 @@ pub enum HermesAction {
     Read(ReadArgs),
     /// 列出某档案的技能（组合筛选）。
     List(ListArgs),
-    /// 为某具名档案明确启用技能（可多个）。
+    /// 从龙虾库安装到指定档案并启用（可多个）。
     Enable(NamesArgs),
-    /// 为某具名档案禁用技能（可多个）。
+    /// 仅从指定档案禁用并卸载技能（可多个）。
     Disable(NamesArgs),
-    /// 为某具名档案按龙虾预设一键启用（未安装到 default 则静默补装）。
+    /// 为某具名档案按龙虾预设一键启用（仅安装到当前档案）。
     EnablePreset(PresetArgs),
     /// 仅在当前具名档案禁用龙虾预设成员。
     DisablePreset(PresetArgs),
@@ -205,15 +205,11 @@ fn list(ctx: &AppContext, args: ListArgs) -> Result<(CliResult, String)> {
 
     let enabled = view.skills.iter().filter(|skill| skill.enabled).count();
     let mut human = format!(
-        "档案 {}（{}）：{} 项，其中已启用 {enabled}{}",
+        "档案 {}（{}）：{} 项，其中已启用 {enabled} · 技能目录 {}",
         view.profile,
         view.kind,
         view.skills.len(),
-        if view.default_skills_dir.is_empty() {
-            String::new()
-        } else {
-            format!(" · default 共享副本 {}", view.default_skills_dir)
-        }
+        view.skills_dir
     );
     if let Some(error) = &view.config_error {
         human.push_str(&format!(
@@ -324,7 +320,7 @@ fn set_preset_enabled(
     let mut human = if enabled {
         if outcome.installed > 0 {
             format!(
-                "已为档案 {} 启用预设「{}」（自动安装 {} 项到 default，启用 {} 项）",
+                "已为档案 {} 启用预设「{}」（当前档案新安装 {} 项，启用 {} 项）",
                 outcome.profile, outcome.preset_name, outcome.installed, outcome.changed
             )
         } else {

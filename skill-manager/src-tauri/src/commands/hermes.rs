@@ -115,7 +115,7 @@ pub fn hermes_list(
     })
 }
 
-/// 为某具名档案明确启用技能。
+/// 安装并启用所选档案的技能。
 #[tauri::command]
 pub fn hermes_enable(
     state: tauri::State<'_, AppState>,
@@ -125,7 +125,7 @@ pub fn hermes_enable(
     toggle(&state, profile, names, true)
 }
 
-/// 为某具名档案禁用技能。
+/// 禁用并卸载所选档案的受管副本。
 #[tauri::command]
 pub fn hermes_disable(
     state: tauri::State<'_, AppState>,

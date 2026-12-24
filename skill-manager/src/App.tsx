@@ -695,7 +695,6 @@ export function App() {
         />
       ) : activeKey === "hermes" ? (
         <HermesPage
-          agents={agents}
           os={os}
           reloadToken={reloadToken}
           onCount={setCount}

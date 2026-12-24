@@ -886,10 +886,10 @@ fn tool_description(name: &str) -> &'static str {
         "hermes_profiles" => "本机 Hermes 档案列表",
         "hermes_list" => "列出某档案技能",
         "hermes_read" => "读取档案技能文件",
-        "hermes_enable" => "启用 Hermes 档案技能",
-        "hermes_disable" => "停用 Hermes 档案技能",
+        "hermes_enable" => "从龙虾库安装并启用所选 Hermes 档案的技能",
+        "hermes_disable" => "仅从所选 Hermes 档案禁用并卸载受管副本",
         "hermes_enable_preset" => {
-            "按龙虾预设为 Hermes 具名档案一键启用（未装进 default 则自动安装）"
+            "按龙虾预设为 Hermes 具名档案一键启用（仅安装到当前档案）"
         }
         "hermes_disable_preset" => "仅在当前 Hermes 具名档案禁用龙虾预设成员",
         "hermes_adopt" => "收编 Hermes 档案技能入库",

@@ -188,13 +188,9 @@ skills:                             # 配套 Skill 关联（技能名引用）
 
 `(profile, domain, name)` → 启用关系；其他档案启用是本机状态，内容更新不重置（FR-027）。
 
-default 档案即 `<Hermes 根>/skills` 目录。表示「已安装进 Hermes」的部署记录有两种等价写法：`hermes:default`
-与 Agent 目标 `agent:hermes`（`Target::HermesDefault` 在 Agent 维度就是 `hermes`，两者解析到同一目录，见
-`crates/core/src/deploy/targets.rs`）。`<Hermes 根>` 按 `HERMES_HOME` 环境变量与平台默认解析（非 Windows `~/.hermes`，
-Windows `%LOCALAPPDATA%\hermes`）；名单中 Hermes 的 `detectPath` / `skillPath` 不参与解析。两种写法在候选池里等价，
-但部署记录仍按目标字符串各存一套：本机技能列表（`LocalSkillService`）精确匹配目标，同一技能从技能库部署（记为
-`agent:hermes`）后在「Hermes 档案」页（`hermes:default` 视角）显示为未受管。各档案共用一份候选池：龙虾库中以上述任一写法记录的技能，按技能名去重；
-default 是否已安装以该目录下实际存在技能目录为准，不要求特定记录名。具名档案启用在该档案 `skills/<名>` 写入独立实体拷贝（不是符号链接），并登记本行；禁用删除该拷贝与本行，不改 default 目录。库内容经 `deploy sync` 更新 default 后，刷新未相对库内容改动的档案拷贝（保留 `.usage.json`），已改动的拷贝默认跳过（FR-026）。
+`default` 是 Hermes 根本身，技能放在 `<根>/skills/<名>`。根目录解析见 FR-026。档案开关首次安装使用 `hermes:default` 部署记录，兼容已有指向同一路径的 `agent:hermes`。禁用时移除同一技能指向该路径的两种记录，防止下次同步恢复副本。自定义到其他路径的 Agent 记录不代表当前 default 安装。
+
+具名档案指 `<根>/profiles/<档案名>` 下有身份标记的现有助手。每次启用把实体目录写入其 `skills/<技能名>`，在本表登记真实管理域（`lobster` 或 `shared`），禁用移除副本和对应行。名单不依赖任何 default 部署记录，无需迁移旧选择。列表中的 `in_default_pool` 仅说明默认目录有匹配部署记录且技能入口存在，既不控制候选，也不代表其他档案已启用。具体流程、失败与同步范围见 plan.md「Hermes 档案直接安装」。
 
 ### 2.3 `agents` — 本机 Agent 配置
 

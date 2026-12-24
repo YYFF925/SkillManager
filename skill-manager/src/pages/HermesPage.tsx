@@ -30,9 +30,6 @@ import {
   hermesRead,
   listPresets,
   renameCategory,
-  deployStatus,
-  type AgentView,
-  type DeploymentStatusView,
   type EnvironmentOs,
   type HermesProfileView,
   type HermesSkillView,
@@ -45,7 +42,6 @@ import { toggleTagSelection, pruneSelectedTags, type TagMode } from "../lib/tagF
 import { LocalSkillDetail } from "../components/LocalSkillDetail";
 import { HermesSkillDetail } from "../components/HermesSkillDetail";
 import { PresetPillBar, type PresetPillCoverage, type PresetPillItem } from "../components/AgentPresetPills";
-import { QuickDeploy } from "../components/QuickDeploy";
 import { CategoryRail, CATEGORY_UNCATEGORIZED } from "../components/CategoryRail";
 import { Badge, Button, ConfirmDialog, Notice, Segmented } from "../components/ui";
 
@@ -56,7 +52,6 @@ type Layout = "grid" | "list";
 type EnabledFilter = "all" | "enabled" | "disabled";
 
 export interface HermesPageProps {
-  agents: AgentView[];
   os: EnvironmentOs | null;
   reloadToken: number;
   /** 上报当前档案技能数量，用于页头计数。 */
@@ -80,10 +75,12 @@ function osReason(skill: HermesSkillView, os: EnvironmentOs | null): string {
 /** 档案内一项技能的启停开关。 */
 function Toggle({
   enabled,
+  title,
   disabled,
   onToggle,
 }: {
   enabled: boolean;
+  title?: string;
   disabled: boolean;
   onToggle: () => void;
 }) {
@@ -93,7 +90,7 @@ function Toggle({
       role="switch"
       aria-checked={enabled}
       aria-label={enabled ? "禁用" : "启用"}
-      title={enabled ? "已启用，点击禁用" : "未启用，点击启用"}
+      title={title ?? (enabled ? "禁用并从当前档案卸载" : "安装到当前档案并启用")}
       disabled={disabled}
       onClick={(event) => {
         event.stopPropagation();
@@ -114,13 +111,11 @@ function Toggle({
 
 export function HermesPage({
   os,
-  agents,
   reloadToken,
   onCount,
   onOpenInLibrary,
   onLibrarySaved,
 }: HermesPageProps) {
-  const [records, setRecords] = useState<DeploymentStatusView[]>([]);
   const [profiles, setProfiles] = useState<HermesProfileView[]>([]);
   const [active, setActive] = useState<string | null>(null);
   const [root, setRoot] = useState<string>("");
@@ -144,6 +139,7 @@ export function HermesPage({
   const [localDetail, setLocalDetail] = useState<HermesSkillView | null>(null);
   const [adoptTarget, setAdoptTarget] = useState<HermesSkillView | null>(null);
   const [presets, setPresets] = useState<PresetView[]>([]);
+  const [changing, setChanging] = useState(false);
   const [busyPresetId, setBusyPresetId] = useState<string | null>(null);
   const pickerRef = useRef<HTMLDivElement | null>(null);
 
@@ -152,13 +148,6 @@ export function HermesPage({
       onCount(base.total);
     }
   }, [base, onCount]);
-
-  useEffect(() => {
-    let cancelled = false;
-    deployStatus().then((value) => { if (!cancelled) setRecords(value); })
-      .catch((err) => { if (!cancelled) setError(String(err)); });
-    return () => { cancelled = true; };
-  }, [reloadToken, version]);
 
   useEffect(() => {
     let cancelled = false;
@@ -317,7 +306,7 @@ export function HermesPage({
     }
     const enabledNames = new Set(
       (base?.skills ?? [])
-        .filter((skill) => skill.enabled)
+        .filter((skill) => skill.in_library && skill.enabled && !skill.blocked)
         .map((skill) => skill.name.toLowerCase()),
     );
     return presets.map((preset) => {
@@ -335,7 +324,7 @@ export function HermesPage({
         title:
           state === "on"
             ? "仅在当前档案禁用该预设"
-            : "一键启用该预设（未安装到 default 的将自动安装）",
+            : "仅在当前档案安装并启用该预设",
       };
     });
   }, [active, isDefault, presets, base]);
@@ -397,12 +386,20 @@ export function HermesPage({
   const selectedSkills = skills.filter((skill) => selected.includes(skill.name));
   const allVisibleSelected = skills.length > 0 && selectedSkills.length === skills.length;
   const adoptableSelected = selectedSkills.filter((skill) => skill.needs_adoption);
-  const toggleableSelected = selectedSkills.filter((skill) => !skill.needs_adoption);
+  const pending = changing || busyPresetId !== null || loading;
+  function toggleBlock(skill: HermesSkillView) {
+    if (!skill.in_library || skill.needs_adoption) return "档案独有技能，请先收编";
+    return skill.blocked ?? (!skill.enabled ? skill.manager_error ?? filtered?.config_error : undefined);
+  }
+  const toggleableSelected = selectedSkills.filter((skill) => !toggleBlock(skill));
+  const toEnable = toggleableSelected.filter((skill) => !skill.enabled);
+  const toDisable = toggleableSelected.filter((skill) => skill.enabled);
 
   async function runToggle(names: string[], enabled: boolean) {
-    if (!active || names.length === 0) {
+    if (!active || pending || names.length === 0) {
       return;
     }
+    setChanging(true);
     try {
       const result = enabled
         ? await hermesEnable(active, names)
@@ -424,11 +421,13 @@ export function HermesPage({
       setVersion((value) => value + 1);
     } catch (err) {
       setError(String(err));
+    } finally {
+      setChanging(false);
     }
   }
 
   async function togglePreset(preset: PresetView, state: PresetPillCoverage) {
-    if (!active || isDefault) {
+    if (!active || isDefault || pending) {
       return;
     }
     setBusyPresetId(preset.id);
@@ -440,7 +439,7 @@ export function HermesPage({
       const failed = result.items.filter((item) => !item.ok);
       const summary = enabling
         ? result.installed > 0
-          ? `已为「${activeLabel}」启用预设「${result.preset_name}」（自动安装 ${result.installed} 项到 default，当前档案启用 ${result.changed} 项）`
+          ? `已为「${activeLabel}」启用预设「${result.preset_name}」（当前档案新安装 ${result.installed} 项，启用 ${result.changed} 项）`
           : `已为「${activeLabel}」启用预设「${result.preset_name}」（${result.changed} 项）`
         : `已在「${activeLabel}」禁用预设「${result.preset_name}」（${result.changed} 项，default 与其他档案不受影响）`;
       const parts = [summary];
@@ -507,6 +506,7 @@ export function HermesPage({
               type="button"
               onClick={() => setPickerOpen((open) => !open)}
               title="选择档案"
+              disabled={changing || busyPresetId !== null}
               className="flex h-10 w-[228px] items-center gap-2.5 rounded-lg border border-line bg-panel px-3 text-[13px] text-ink-2"
             >
               <span className="grid size-[18px] shrink-0 place-items-center rounded-[5px] bg-accent-strong text-[10px] font-semibold text-white">
@@ -524,6 +524,12 @@ export function HermesPage({
                     key={profile.name}
                     type="button"
                     onClick={() => {
+                      if (profile.name !== active) {
+                        setFiltered(null);
+                        setBase(null);
+                        setNotice(null);
+                        setLoading(true);
+                      }
                       setActive(profile.name);
                       setPickerOpen(false);
                     }}
@@ -669,7 +675,7 @@ export function HermesPage({
 
       <p className="mb-3.5 flex shrink-0 items-center gap-1.5 text-[12px] text-faint">
         <MoreHorizontal className="size-3.5" strokeWidth={1.75} />
-        其他档案从 default 候选池显式启用，新增到 default 的技能不会自动启用到其他档案。
+        龙虾库技能排在前面。启用时安装到当前档案，禁用时仅从当前档案卸载。
       </p>
 
       {error && (
@@ -705,16 +711,15 @@ export function HermesPage({
           <span className="text-[13px] text-muted">已选择 {selected.length}</span>
           <Button
             compact
-            disabled={isDefault || toggleableSelected.length === 0}
-            title={isDefault ? "default 档案的技能由部署记录表达，请用技能库部署/撤销" : undefined}
-            onClick={() => void runToggle(toggleableSelected.map((skill) => skill.name), true)}
+            disabled={pending || toEnable.length === 0}
+            onClick={() => void runToggle(toEnable.map((skill) => skill.name), true)}
           >
             批量启用
           </Button>
           <Button
             compact
-            disabled={isDefault || toggleableSelected.length === 0}
-            onClick={() => void runToggle(toggleableSelected.map((skill) => skill.name), false)}
+            disabled={pending || toDisable.length === 0}
+            onClick={() => void runToggle(toDisable.map((skill) => skill.name), false)}
           >
             批量禁用
           </Button>
@@ -750,7 +755,7 @@ export function HermesPage({
           {skills.map((skill) => {
             const unsupported = unsupportedOs(skill.oses, os);
             const isSelected = selected.includes(skill.name);
-            const toggleDisabled = isDefault || skill.needs_adoption || !skill.in_default_pool;
+            const block = toggleBlock(skill);
             return (
               <article
                 key={skill.name}
@@ -807,7 +812,8 @@ export function HermesPage({
                   </h3>
                   <Toggle
                     enabled={skill.enabled}
-                    disabled={toggleDisabled}
+                    title={block}
+                    disabled={pending || !!block}
                     onToggle={() => void runToggle([skill.name], !skill.enabled)}
                   />
                 </div>
@@ -850,7 +856,7 @@ export function HermesPage({
                     )}
                     {skill.blocked && (
                       <Badge tone="amber" title={skill.blocked}>
-                        禁止新增启用
+                        {skill.enabled ? "同名未受管" : "禁止新增启用"}
                       </Badge>
                     )}
                     {skill.manager_error && (
@@ -878,12 +884,9 @@ export function HermesPage({
                       共享
                     </span>
                   )}
-                  <span className="ml-auto text-[12px] text-muted">
+                  <span className={`ml-auto text-[12px] ${skill.enabled ? "text-accent" : "text-faint"}`}>
                     {skill.enabled ? "已启用" : "未启用"}
                   </span>
-                  <QuickDeploy deploymentBlocks={skill.deployment_blocks} reference={skill.in_library ? skill.library_skill : null} domain="lobster"
-                    agents={agents} records={records} unsupportedReason={unsupported ? osReason(skill, os) : null}
-                    onChange={async () => { setRecords(await deployStatus()); setVersion((value) => value + 1); }} onError={setError} />
                 </div>
               </article>
             );

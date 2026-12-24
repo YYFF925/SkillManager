@@ -4,10 +4,8 @@
 
 use std::path::PathBuf;
 
-use crate::deploy::compose::{
-    compose_skill, hash_dir, hash_dir_excluding_sidecars, write_artifact,
-};
-use crate::deploy::policy::{self, Admission, is_hermes_pool_target};
+use crate::deploy::compose::{compose_skill, hash_dir, write_artifact};
+use crate::deploy::policy::{self, Admission};
 use crate::domain::{SkillRef, Target};
 use crate::error::Result;
 use crate::output::ItemError;
@@ -60,6 +58,10 @@ impl DeploymentService<'_> {
                 ),
             }
         }
+        // 具名副本可以没有任何 default 部署记录，独立按本机启用名单刷新。
+        if target.is_none() {
+            self.sync_named_profiles(&index, reference, &mut report)?;
+        }
         // 仅 `--ref` 且技能存在、但本机还没有部署记录：空成功（上游更新后刷新已有副本时合法）。
         // 带 `--target` 却一条都匹配不到：失败，避免 Agent 把空操作当成已同步。
         if matched == 0 {
@@ -74,11 +76,87 @@ impl DeploymentService<'_> {
         Ok(report)
     }
 
-    fn sync_record(
+    fn sync_named_profiles(
         &self,
         index: &SkillIndex,
-        record: &DeploymentRecord,
-    ) -> Result<PairOutcome> {
+        reference: Option<&SkillRef>,
+        report: &mut DeployReport,
+    ) -> Result<()> {
+        use crate::hermes::enables::{LinkState, install_profile_copy, is_our_link, link_state};
+        let root = crate::hermes::hermes_home(self.resolver.home());
+        for profile in crate::hermes::discover_profiles(&root)
+            .into_iter()
+            .filter(|p| !p.is_default())
+        {
+            for (domain, name) in self.state.hermes_enables(&profile.name)? {
+                let skill = SkillRef { domain, name };
+                if !domain.visible_in(crate::domain::Domain::Lobster)
+                    || reference.is_some_and(|r| !super::apply::refs_match(r, &skill))
+                {
+                    continue;
+                }
+                let target = format!("hermes:{}", profile.name);
+                let Some(entry) = index.get(&skill) else {
+                    report.push_failure(
+                        ItemError::new("库内技能不存在，未刷新档案副本")
+                            .skill(skill.to_string())
+                            .target(target),
+                    );
+                    continue;
+                };
+                let dest = profile.skills_dir.join(&entry.name);
+                let path = dest.display().to_string();
+                let state = link_state(&dest);
+                if matches!(state, LinkState::Symlink(_))
+                    && !is_our_link(&dest, &root.join("skills").join(&entry.name))
+                {
+                    report.push_failure(
+                        ItemError::new("档案内链接指向其他位置，未改动")
+                            .skill(skill.to_string())
+                            .target(target)
+                            .path(path),
+                    );
+                    continue;
+                }
+                match install_profile_copy(entry, &dest) {
+                    Ok((composed, changed)) => report.push_item(DeployItemView {
+                        skill: skill.to_string(),
+                        target,
+                        path,
+                        action: if !changed {
+                            "unchanged"
+                        } else if state == LinkState::Missing {
+                            "deployed"
+                        } else {
+                            "updated"
+                        }
+                        .into(),
+                        status: DeploymentStatus::Ok.as_str().into(),
+                        applied_overlays: composed.applied_overlays,
+                        message: match policy::support_admission(
+                            entry,
+                            &Target::HermesDefault,
+                            self.os(),
+                        ) {
+                            Admission::Allowed => composed.comment_note,
+                            Admission::Unsupported(reason) => {
+                                Some(format!("支持范围已收窄，已有启用保留并警告：{reason}"))
+                            }
+                        },
+                    }),
+                    Err(err) => report.push_failure(
+                        ItemError::from_error(&err)
+                            .skill(skill.to_string())
+                            .target(target)
+                            .path(path),
+                    ),
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn sync_record(&self, index: &SkillIndex, record: &DeploymentRecord) -> Result<PairOutcome> {
         let reference = record.reference();
         let Some(entry) = index.get(&reference) else {
             return Ok(PairOutcome::Failed(
@@ -104,7 +182,12 @@ impl DeploymentService<'_> {
         )?;
         // 目标目录设置后来改变仍按记录定位原副本。
         let copy_path = PathBuf::from(&record.target_path);
-        let actual = hash_dir(&copy_path)?;
+        let hermes = policy::is_hermes_pool_target(&record.target);
+        let actual = if hermes {
+            super::compose::hash_dir_excluding_sidecars(&copy_path)?
+        } else {
+            hash_dir(&copy_path)?
+        };
 
         let warning = match policy::support_admission(entry, &target, self.os()) {
             Admission::Allowed => None,
@@ -121,9 +204,12 @@ impl DeploymentService<'_> {
         } else {
             "deployed"
         };
-        let previous_hash = hash_dir_excluding_sidecars(&copy_path)?;
         if !already_current {
-            write_artifact(&copy_path, &composed.files)?;
+            if hermes {
+                super::compose::write_profile_artifact(&copy_path, &composed.files)?;
+            } else {
+                write_artifact(&copy_path, &composed.files)?;
+            }
         }
 
         let mut message = warning;
@@ -141,22 +227,6 @@ impl DeploymentService<'_> {
             &composed,
             super::apply::now_iso(),
         ))?;
-        if is_hermes_pool_target(&record.target) {
-            let notes = self.refresh_hermes_profile_copies(
-                &entry.name,
-                &copy_path,
-                previous_hash.as_deref(),
-                true,
-            )?;
-            if !notes.is_empty() {
-                let extra = notes.join("\n");
-                message = Some(match message {
-                    Some(existing) => format!("{existing}\n{extra}"),
-                    None => extra,
-                });
-            }
-        }
-
         Ok(PairOutcome::Done(DeployItemView {
             skill: reference.to_string(),
             target: record.target.clone(),

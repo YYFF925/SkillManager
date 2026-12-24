@@ -109,6 +109,67 @@ fn profiles_lists_default_and_identity_profiles_only() {
 }
 
 #[test]
+fn catalog_precedes_local_without_default_and_toggles_are_independent() {
+    let env = hermes_env();
+    env.write_skill("lobster", Some("绘画"), "zulu", "# v1\n");
+    env.write_skill("shared", None, "middle", "# shared\n");
+    env.write_skill("code", None, "code-only", "# code\n");
+    env.hermes_profile_skill("blank", "aaa", "# private\n");
+    env.commit_all("技能目录");
+
+    let list = env.cli_json(&["hermes", "list", "blank"]);
+    assert_eq!(names(&list["skills"]), ["middle", "zulu", "aaa"]);
+    let zulu = profile_item(&list["skills"], "zulu");
+    assert_eq!(zulu["enabled"], false);
+    assert_eq!(zulu["in_default_pool"], false);
+    assert_eq!(zulu["category"], "绘画");
+    assert!(zulu.get("path").is_none());
+    assert_eq!(list["skills"][0]["library_skill"], "shared/middle");
+    assert_eq!(list["skills"][2]["needs_adoption"], true);
+    let copy = env.hermes_root().join("profiles/blank/skills/zulu");
+    assert!(!copy.exists());
+    env.cli_json(&["hermes", "enable", "blank", "zulu", "middle"]);
+    assert!(copy.join("SKILL.md").is_file() && !TestEnv::is_symlink(&copy));
+    assert!(!env.hermes_root().join("skills/zulu").exists());
+    assert!(!env.hermes_root().join("profiles/drawing/skills/zulu").exists());
+    std::fs::write(copy.join(".usage.json"), "lock").unwrap();
+    env.write_skill("lobster", Some("绘画"), "zulu", "# v2\n");
+    env.cli_json(&["deploy", "sync", "--ref", "lobster/zulu"]);
+    assert_eq!(std::fs::read_to_string(copy.join("SKILL.md")).unwrap(), "# v2\n");
+    assert_eq!(std::fs::read_to_string(copy.join(".usage.json")).unwrap(), "lock");
+    assert!(!env.hermes_root().join("skills/zulu").exists());
+    env.cli_json(&["hermes", "enable", "default", "zulu"]);
+    assert!(env.hermes_root().join("skills/zulu/SKILL.md").is_file());
+    env.cli_json(&["hermes", "disable", "default", "zulu"]);
+    assert!(!env.hermes_root().join("skills/zulu").exists());
+    assert!(copy.exists());
+    env.cli_json(&["hermes", "disable", "blank", "zulu"]);
+    env.cli_json(&["deploy", "sync"]);
+    assert!(!copy.exists());
+    let after = env.cli_json(&["hermes", "list", "blank"]);
+    assert_eq!(profile_item(&after["skills"], "zulu")["enabled"], false);
+    env.cli_json(&["skill", "archive", "add", "shared/middle"]);
+    assert!(!env.hermes_root().join("profiles/blank/skills/middle").exists());
+    assert!(env.hermes_root().join("profiles/blank/skills/aaa/SKILL.md").is_file());
+}
+
+#[test]
+fn local_conflicts_and_config_blocks_never_install_or_remove_content() {
+    let env = hermes_env();
+    env.write_skill("lobster", None, "alpha", "# managed\n");
+    env.hermes_profile_skill("blank", "alpha", "# private\n");
+    env.hermes_profile_with_disabled("drawing", Some(&["alpha"]));
+    env.commit_all("同名技能");
+    for action in ["enable", "disable"] {
+        assert_ne!(env.cli_json_raw(&["hermes", action, "blank", "alpha"]).0, 0);
+    }
+    assert_eq!(env.hermes_read("profiles/blank/skills/alpha/SKILL.md").as_deref(), Some("# private\n"));
+    assert_ne!(env.cli_json_raw(&["hermes", "enable", "drawing", "alpha"]).0, 0);
+    assert!(!env.hermes_root().join("profiles/drawing/skills/alpha").exists());
+    assert!(!env.hermes_root().join("skills/alpha").exists());
+}
+
+#[test]
 fn enable_is_explicit_and_does_not_spread() {
     let env = hermes_env();
     env.write_skill("lobster", None, "alpha", "# alpha\n");
@@ -130,7 +191,7 @@ fn enable_is_explicit_and_does_not_spread() {
     let default_text =
         std::fs::read_to_string(env.hermes_root().join("skills/alpha/SKILL.md")).unwrap();
     let profile_text = std::fs::read_to_string(copy.join("SKILL.md")).unwrap();
-    assert_eq!(profile_text, default_text, "启用时应从 default 复制内容");
+    assert_eq!(profile_text, default_text, "档案和 default 应使用相同的库内合成结果");
 
     // beta 已部署到 default，但未对 blank 启用：不自动扩散。
     assert!(
@@ -154,11 +215,11 @@ fn enable_is_explicit_and_does_not_spread() {
 }
 
 #[test]
-fn hermes_agent_deploy_is_default_pool_for_other_profiles() {
+fn hermes_agent_deploy_is_recognized_as_a_default_install() {
     let env = hermes_env();
     env.write_skill("lobster", Some("AI绘画"), "painter", "# painter\n");
     env.commit_all("加入龙虾技能");
-    // 龙虾库安装进 Hermes（记录为 agent:hermes）。各档案列表共用这份候选池。
+    // 龙虾库安装进 Hermes（记录为 agent:hermes）。各档案都能识别这条默认部署。
     env.cli_json(&["deploy", "to", "hermes", "lobster/painter"]);
 
     let list = env.cli_json(&["hermes", "list", "blank"]);
@@ -296,15 +357,6 @@ fn batch_enable_disable() {
         env.write_skill("lobster", None, name, &format!("# {name}\n"));
     }
     env.commit_all("加入龙虾技能");
-    env.cli_json(&[
-        "deploy",
-        "to",
-        "hermes:default",
-        "lobster/a",
-        "lobster/b",
-        "lobster/c",
-    ]);
-
     let enabled = env.cli_json(&["hermes", "enable", "blank", "a", "b"]);
     assert_eq!(enabled["items"].as_array().unwrap().len(), 2, "{enabled}");
     let list = env.cli_json(&["hermes", "list", "blank"]);
@@ -364,7 +416,7 @@ fn identity_commands_are_withdrawn_and_do_not_write_soul() {
 }
 
 #[test]
-fn preset_enable_auto_installs_missing_to_default_and_disable_only_affects_profile() {
+fn preset_installs_and_uninstalls_only_in_selected_profile() {
     let env = hermes_env();
     env.write_skill("lobster", None, "a", "# a\n");
     env.write_skill("lobster", None, "b", "# b\n");
@@ -380,11 +432,11 @@ fn preset_enable_auto_installs_missing_to_default_and_disable_only_affects_profi
     let (default_code, _) = env.cli_json_raw(&["hermes", "enable-preset", "default", "ops"]);
     assert_ne!(default_code, 0);
 
-    // 在 blank 档案一键启用预设：自动把 b 装进 default，且只为 blank 启用 a、b，不影响 drawing。
+    // 在 blank 档案一键启用预设：只为 blank 安装 a、b，不影响 drawing。
     let enabled = env.cli_json(&["hermes", "enable-preset", "blank", "ops"]);
-    assert_eq!(enabled["installed"], 1, "{enabled}");
+    assert_eq!(enabled["installed"], 2, "{enabled}");
     assert_eq!(enabled["changed"], 2, "{enabled}");
-    assert!(env.hermes_root().join("skills/b/SKILL.md").is_file());
+    assert!(!env.hermes_root().join("skills/b").exists());
 
     let blank_list = env.cli_json(&["hermes", "list", "blank"]);
     assert_eq!(profile_item(&blank_list["skills"], "a")["enabled"], true);
@@ -407,7 +459,7 @@ fn preset_enable_auto_installs_missing_to_default_and_disable_only_affects_profi
 
     // default 与 drawing 均不受影响。
     assert!(env.hermes_root().join("skills/a/SKILL.md").is_file());
-    assert!(env.hermes_root().join("skills/b/SKILL.md").is_file());
+    assert!(!env.hermes_root().join("skills/b").exists());
     let drawing_after = env.cli_json(&["hermes", "list", "drawing"]);
     assert_eq!(profile_item(&drawing_after["skills"], "a")["enabled"], true);
 }
