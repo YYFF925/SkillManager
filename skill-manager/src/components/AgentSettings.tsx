@@ -29,8 +29,8 @@ import {
 } from "../services/client";
 import { Notice } from "./ui";
 
-/** 开关（原型 .toggle）。 */
-function Toggle({
+/** 开关（原型 .toggle）。设置页 Hermes 档案区块复用同一形态。 */
+export function Toggle({
   checked,
   onChange,
   title,

@@ -1,10 +1,11 @@
 /**
- * 设置页（T055/T083/T087/T110）：按原型分区——支持的 Agent → 全局配置 →
+ * 设置页（T055/T083/T087/T110）：按原型分区——支持的 Agent → Hermes 档案 → 全局配置 →
  * 自己的 SkillManagerVault 同步 → 后台检查与上游更新 → 诊断与日志。
  *
  * 只放本期已接入的真实设置；主题/字号/频率取值由 core 校验并持久化，前端不复制业务判断。
  * 诊断与容量都来自 core 的真实结果，不由前端估算。
  * Agent 检测区块（FR-041）由 AgentSettings 组件承担，与原型一致地放在本页首个区块。
+ * Hermes 档案区块（FR-062）维护档案中心的隐藏名单：本机界面偏好存 localStorage。
  */
 import { useCallback, useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
@@ -12,17 +13,20 @@ import { RefreshCw } from "lucide-react";
 import { ArchiveDialog } from "../components/ArchiveDialog";
 import { Segmented, Notice, Badge, Button } from "../components/ui";
 import { checkForAppUpdate, currentAppVersion, type AppUpdate } from "../lib/appUpdate";
-import { AgentSettings } from "../components/AgentSettings";
+import { AgentSettings, Toggle } from "../components/AgentSettings";
+import { loadHiddenProfiles, saveHiddenProfiles } from "../lib/hiddenProfiles";
 import { SyncStatus } from "../components/SyncStatus";
 import { DiagnosticsPanel } from "../components/DiagnosticsPanel";
 import { CapacityReport } from "../components/CapacityReport";
 import { skillHasChange } from "../components/UpstreamDialog";
 import {
+  hermesProfiles,
   setAutoCheckMinutes,
   setFontScale,
   setTheme,
   sharedDirGet,
   checkNow as runCheck,
+  type HermesProfileView,
   type ScheduleReportView,
   type AgentView,
   type FontScale,
@@ -151,6 +155,9 @@ export function SettingsPage({
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [manualSchedule, setManualSchedule] = useState<ScheduleReportView | null>(null);
   const [sessionTtl, setSessionTtl] = useState<string>("");
+  const [hermesProfileList, setHermesProfileList] = useState<HermesProfileView[] | null>(null);
+  const [hermesLoadError, setHermesLoadError] = useState<string | null>(null);
+  const [hiddenProfiles, setHiddenProfiles] = useState<string[]>(loadHiddenProfiles);
   const latestSchedule = manualSchedule ?? schedule;
   useEffect(() => setManualSchedule(null), [schedule]);
 
@@ -159,6 +166,37 @@ export function SettingsPage({
       .then(setSharedDir)
       .catch((err) => setError(String(err)));
   }, [reloadToken]);
+
+  // Hermes 档案发现：只读本机事实，供隐藏名单勾选。
+  useEffect(() => {
+    let cancelled = false;
+    void hermesProfiles()
+      .then((view) => {
+        if (!cancelled) {
+          setHermesProfileList(view.profiles);
+          setHermesLoadError(null);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setHermesProfileList([]);
+          setHermesLoadError(`Hermes 档案读取失败：${String(err)}`);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadToken]);
+
+  function toggleProfileHidden(name: string) {
+    setHiddenProfiles((current) => {
+      const next = current.includes(name)
+        ? current.filter((item) => item !== name)
+        : [...current, name];
+      saveHiddenProfiles(next);
+      return next;
+    });
+  }
 
   useEffect(() => {
     void currentAppVersion().then(setAppVersion);
@@ -318,6 +356,53 @@ export function SettingsPage({
         }}
         onSelectTarget={onOpenTarget}
       />
+
+      <Panel
+        title="Hermes 档案"
+        description="关闭开关即在档案中心隐藏该助手；不影响其技能与启用状态。"
+      >
+        {hermesProfileList === null ? (
+          <p className="py-1 text-[13px] text-muted">读取中…</p>
+        ) : hermesProfileList.length === 0 ? (
+          <p className="py-1 text-[13px] text-muted">
+            {hermesLoadError ?? "本机没有发现 Hermes 档案。"}
+          </p>
+        ) : (
+          <div className="flex flex-col">
+            {hermesProfileList.map((profile) => {
+              const hidden = hiddenProfiles.includes(profile.name);
+              const label = profile.display_name ?? profile.name;
+              return (
+                <div
+                  key={profile.name}
+                  className={`flex items-center justify-between gap-3 border-b border-line-faint py-3 first:pt-0 last:border-b-0 last:pb-0 ${
+                    hidden ? "opacity-60" : ""
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <p className="text-[13px] text-ink-2">{label}</p>
+                    <p
+                      className="mt-0.5 truncate text-[12px] text-faint"
+                      title={profile.path}
+                    >
+                      {profile.path}
+                    </p>
+                  </div>
+                  <Toggle
+                    checked={!hidden}
+                    onChange={() => toggleProfileHidden(profile.name)}
+                    title={
+                      hidden
+                        ? `在档案中心显示「${label}」`
+                        : `在档案中心隐藏「${label}」`
+                    }
+                  />
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Panel>
 
       <Panel
         title="全局配置"

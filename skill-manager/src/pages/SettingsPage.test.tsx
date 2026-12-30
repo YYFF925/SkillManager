@@ -130,6 +130,28 @@ vi.mock("../services/client", () => ({
     identity_targets: [],
     message: "与远端一致，无需拉取。",
   })),
+  // Hermes 档案区块（FR-062）：档案发现只读本机事实。
+  hermesProfiles: vi.fn(async () => ({
+    root: "/tmp/home/.hermes",
+    profiles: [
+      {
+        name: "default",
+        display_name: null,
+        kind: "default",
+        path: "/tmp/home/.hermes",
+        skills_dir: "/tmp/home/.hermes/skills",
+        enabled_count: 1,
+      },
+      {
+        name: "drawing",
+        display_name: "绘画助手",
+        kind: "named",
+        path: "/tmp/home/.hermes/profiles/drawing",
+        skills_dir: "/tmp/home/.hermes/profiles/drawing/skills",
+        enabled_count: 0,
+      },
+    ],
+  })),
 }));
 
 import { checkNow, sharedDirGet } from "../services/client";
@@ -137,6 +159,7 @@ import { checkNow, sharedDirGet } from "../services/client";
 afterEach(() => {
   vi.clearAllMocks();
   vi.unstubAllGlobals();
+  localStorage.clear();
   vi.mocked(sharedDirGet).mockResolvedValue("/tmp/home/.agents/skills");
 });
 
@@ -184,11 +207,34 @@ describe("SettingsPage · 区块顺序", () => {
     expect(scope.getByText("其他支持的 Agent（1）")).toBeTruthy();
 
     // 其余区块按 FR-056 顺序（代码块之外不再有 Agent 管理入口）。
-    expect(sections[1].textContent).toContain("全局配置");
-    expect(sections[2].textContent).toContain("自己的 SkillManagerVault 同步");
-    expect(sections[3].textContent).toContain("后台检查与上游更新");
-    expect(sections[4].textContent).toContain("诊断与日志");
-    expect(sections.length).toBe(5);
+    expect(sections[1].textContent).toContain("Hermes 档案");
+    expect(sections[2].textContent).toContain("全局配置");
+    expect(sections[3].textContent).toContain("自己的 SkillManagerVault 同步");
+    expect(sections[4].textContent).toContain("后台检查与上游更新");
+    expect(sections[5].textContent).toContain("诊断与日志");
+    expect(sections.length).toBe(6);
+  });
+});
+
+describe("SettingsPage · Hermes 档案隐藏", () => {
+  it("列出全部档案（含 default），关闭开关写入隐藏名单，重新打开恢复", async () => {
+    renderSettings();
+    const heading = await screen.findByRole("heading", { name: "Hermes 档案" });
+    const scope = within(heading.closest("section")!);
+    expect(scope.getByText("default")).toBeTruthy();
+    expect(scope.getByText("绘画助手")).toBeTruthy();
+
+    // 关闭 default 的开关：档案进入隐藏名单并持久化。
+    const defaultToggle = scope.getByRole("switch", { name: "在档案中心隐藏「default」" });
+    expect(defaultToggle.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(defaultToggle);
+    expect(defaultToggle.getAttribute("aria-checked")).toBe("false");
+    expect(JSON.parse(localStorage.getItem("sm-hidden-hermes-profiles") ?? "[]")).toEqual(["default"]);
+
+    // 重新打开：从隐藏名单移除。
+    fireEvent.click(defaultToggle);
+    expect(defaultToggle.getAttribute("aria-checked")).toBe("true");
+    expect(JSON.parse(localStorage.getItem("sm-hidden-hermes-profiles") ?? "[]")).toEqual([]);
   });
 });
 

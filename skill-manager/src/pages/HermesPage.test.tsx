@@ -84,10 +84,32 @@ import {
 
 afterEach(() => {
   vi.clearAllMocks();
-
+  localStorage.clear();
 });
 
 describe("HermesPage", () => {
+  it("设置页隐藏的档案不出现在下拉，当前档案被隐藏时回退第一个可见档案", async () => {
+    localStorage.setItem("sm-hidden-hermes-profiles", JSON.stringify(["default"]));
+    render(<HermesPage os="macos" reloadToken={0} onCount={vi.fn()} onOpenInLibrary={vi.fn()} />);
+    expect(await screen.findByText("alpha")).toBeTruthy();
+    expect(screen.getByTitle("选择档案").textContent).toContain("blank");
+    fireEvent.click(screen.getByTitle("选择档案"));
+    expect(screen.getByText("绘画助手")).toBeTruthy();
+    expect(screen.queryByText("default")).toBeNull();
+  });
+
+  it("全部档案被隐藏时提示到设置页恢复", async () => {
+    localStorage.setItem(
+      "sm-hidden-hermes-profiles",
+      JSON.stringify(["default", "blank", "u7ed8-u753b-u52a9-u624b"]),
+    );
+    render(<HermesPage os="macos" reloadToken={0} onCount={vi.fn()} onOpenInLibrary={vi.fn()} />);
+    expect(
+      await screen.findByText("所有助手档案已在设置中隐藏，可前往设置页恢复。"),
+    ).toBeTruthy();
+    expect(hermesList).not.toHaveBeenCalled();
+  });
+
   it("独有技能可先只读查看，不触发收编", async () => {
     const view = await hermesList("blank");
     vi.mocked(hermesList).mockResolvedValueOnce({ ...view, skills: [{ ...view.skills[0], deployment_blocks: {}, name: "local-only", library_skill: undefined, in_library: false, needs_adoption: true, path: "/tmp/profile/skills/local-only" }] });

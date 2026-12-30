@@ -1,5 +1,5 @@
 /**
- * Hermes 档案页：档案选择、档案技能列表（复用技能库的分类栏、标签栏、卡片网格与分类联动规则）、
+ * Hermes 档案页：档案选择（只显示设置页未隐藏的助手档案）、档案技能列表（复用技能库的分类栏、标签栏、卡片网格与分类联动规则）、
  * 明确启停与批量启停、只读技能详情（前往技能库编辑）与档案独有技能收编。
  *
  * 筛选、分类联动的标签候选与启用准入都由 core 决定；前端只提交条件与展示结果。
@@ -37,6 +37,7 @@ import {
   type PresetView,
 } from "../services/client";
 import { osLabel, unsupportedOs } from "../lib/support";
+import { loadHiddenProfiles } from "../lib/hiddenProfiles";
 import { TagChip } from "../components/TagChip";
 import { toggleTagSelection, pruneSelectedTags, type TagMode } from "../lib/tagFilter";
 import { LocalSkillDetail } from "../components/LocalSkillDetail";
@@ -117,6 +118,8 @@ export function HermesPage({
   onLibrarySaved,
 }: HermesPageProps) {
   const [profiles, setProfiles] = useState<HermesProfileView[]>([]);
+  // 隐藏名单是设置页维护的本机偏好，挂载时读一次即可；设置页改动后返回本页会重新挂载。
+  const [hiddenProfiles] = useState(loadHiddenProfiles);
   const [active, setActive] = useState<string | null>(null);
   const [root, setRoot] = useState<string>("");
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -168,7 +171,12 @@ export function HermesPage({
         }
         setProfiles(view.profiles);
         setRoot(view.root);
-        setActive((current) => current ?? view.profiles[0]?.name ?? null);
+        const visible = view.profiles.filter((p) => !hiddenProfiles.includes(p.name));
+        setActive((current) =>
+          current !== null && visible.some((p) => p.name === current)
+            ? current
+            : (visible[0]?.name ?? null),
+        );
         setError(null);
       } catch (err) {
         if (!cancelled) {
@@ -179,7 +187,7 @@ export function HermesPage({
     return () => {
       cancelled = true;
     };
-  }, [reloadToken, version]);
+  }, [reloadToken, version, hiddenProfiles]);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedQuery(query), 250);
@@ -294,6 +302,10 @@ export function HermesPage({
     return { namedCounts: counts, uncategorized };
   }, [base]);
 
+  const visibleProfiles = useMemo(
+    () => profiles.filter((profile) => !hiddenProfiles.includes(profile.name)),
+    [profiles, hiddenProfiles],
+  );
   const activeProfile = profiles.find((profile) => profile.name === active) ?? null;
   const isDefault = activeProfile?.kind === "default";
   const profileLabel = (profile: HermesProfileView) =>
@@ -496,6 +508,14 @@ export function HermesPage({
     );
   }
 
+  if (profiles.length > 0 && visibleProfiles.length === 0) {
+    return (
+      <div className="rounded-xl border border-line-soft bg-panel p-6 text-[13px] text-muted">
+        所有助手档案已在设置中隐藏，可前往设置页恢复。
+      </div>
+    );
+  }
+
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col">
       <div className="mb-3.5 flex shrink-0 flex-wrap items-center justify-between gap-4">
@@ -519,7 +539,7 @@ export function HermesPage({
             </button>
             {pickerOpen && (
               <div className="absolute top-[46px] left-0 z-40 w-[300px] rounded-xl border border-line-soft bg-panel p-1.5 shadow-card-hover">
-                {profiles.map((profile) => (
+                {visibleProfiles.map((profile) => (
                   <button
                     key={profile.name}
                     type="button"
