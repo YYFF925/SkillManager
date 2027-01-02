@@ -90,3 +90,33 @@ it("拉取异常时显示原因，允许用户再次点击", async () => {
   expect(await screen.findByText("已拉取最新技能库")).toBeInTheDocument();
   expect(syncPull).toHaveBeenCalledTimes(2);
 });
+
+it("切到龙虾技能库或 Hermes 档案时预设区自动切到龙虾库，切回技能库时切回编码库", async () => {
+  render(<App />);
+  const group = await screen.findByRole("group", { name: "预设所属库" });
+  const codeBtn = within(group).getByRole("button", { name: "编码库" });
+  const lobsterBtn = within(group).getByRole("button", { name: "龙虾库" });
+
+  expect(codeBtn.className).toContain("bg-selected");
+  expect(lobsterBtn.className).not.toContain("bg-selected");
+
+  fireEvent.click(screen.getByRole("button", { name: "龙虾技能库" }));
+  await waitFor(() => expect(lobsterBtn.className).toContain("bg-selected"));
+  expect(codeBtn.className).not.toContain("bg-selected");
+
+  fireEvent.click(screen.getByRole("button", { name: "技能库" }));
+  await waitFor(() => expect(codeBtn.className).toContain("bg-selected"));
+  expect(lobsterBtn.className).not.toContain("bg-selected");
+
+  fireEvent.click(screen.getByRole("button", { name: "Hermes 档案" }));
+  await waitFor(() => expect(lobsterBtn.className).toContain("bg-selected"));
+  expect(codeBtn.className).not.toContain("bg-selected");
+
+  fireEvent.click(screen.getByRole("button", { name: "技能库" }));
+  await waitFor(() => expect(codeBtn.className).toContain("bg-selected"));
+  expect(lobsterBtn.className).not.toContain("bg-selected");
+
+  // 等待 SidebarPresets 异步拉取收尾，避免 act() 告警
+  await act(async () => {});
+});
+

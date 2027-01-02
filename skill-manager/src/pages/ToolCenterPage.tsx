@@ -230,7 +230,7 @@ export function ToolCenterPage({
       )}
 
       <div className="flex min-h-0 flex-1 items-stretch gap-5">
-        <aside className="category-rail w-[152px] shrink-0">
+        <aside className="category-rail w-[188px] shrink-0">
           <button
             type="button"
             onClick={() => setCategory(null)}
@@ -238,8 +238,8 @@ export function ToolCenterPage({
               category === null ? "bg-selected text-ink" : "text-ink-3 hover:bg-hover"
             }`}
           >
-            全部分类
-            <span className="ml-auto grid h-[18px] min-w-[20px] place-items-center rounded-full bg-subtle px-1.5 text-[11px] text-muted">
+            <span className="min-w-0 truncate">全部分类</span>
+            <span className="ml-auto grid h-[18px] min-w-[20px] shrink-0 place-items-center rounded-full bg-subtle px-1.5 text-[11px] text-muted">
               {tools.length}
             </span>
           </button>
@@ -253,8 +253,8 @@ export function ToolCenterPage({
                 category === name ? "bg-selected text-ink" : "text-ink-3 hover:bg-hover"
               }`}
             >
-              <span className="truncate">{name}</span>
-              <span className="ml-auto grid h-[18px] min-w-[20px] place-items-center rounded-full bg-subtle px-1.5 text-[11px] text-muted">
+              <span className="min-w-0 truncate">{name}</span>
+              <span className="ml-auto grid h-[18px] min-w-[20px] shrink-0 place-items-center rounded-full bg-subtle px-1.5 text-[11px] text-muted">
                 {count}
               </span>
             </button>
@@ -262,7 +262,7 @@ export function ToolCenterPage({
         </aside>
 
         <div className="card-pane">
-          <div className="grid grid-cols-2 gap-3 min-[1301px]:grid-cols-3">
+          <div className="grid grid-cols-2 gap-3 min-[1301px]:grid-cols-3 min-[1800px]:grid-cols-4">
           {visible.map((entry) => {
             const installed = entry.install !== null;
             const badge = statusBadge(entry);

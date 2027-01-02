@@ -43,7 +43,7 @@ import { SkillDetail } from "../components/SkillDetail";
 import { TagChip } from "../components/TagChip";
 import { toggleTagSelection, pruneSelectedTags, type TagMode } from "../lib/tagFilter";
 import { CategoryRail, CATEGORY_UNCATEGORIZED } from "../components/CategoryRail";
-import { Badge, Button, Notice, Segmented } from "../components/ui";
+import { Badge, Button, Notice, Segmented, SkillCardDescription } from "../components/ui";
 
 const UNCATEGORIZED = CATEGORY_UNCATEGORIZED;
 const NO_TAG = "__none";
@@ -633,7 +633,7 @@ export function PresetPage({
                     >
                       <div
                         className={`flex items-center gap-2.5 ${
-                          layout === "list" ? "px-3 py-3" : "min-h-9 px-3.5 pt-2.5"
+                          layout === "list" ? "px-3 py-3" : "min-h-[36px] px-3.5 pt-3"
                         }`}
                       >
                         {multi ? (
@@ -664,20 +664,15 @@ export function PresetPage({
                             }`}
                           />
                         )}
-                        <h3 className="flex min-w-0 flex-1 items-baseline gap-1.5">
+                        <h3 className="flex min-w-0 flex-1 items-center">
                           <button
                             type="button"
                             title={skill.name}
                             onClick={() => setDetail(reference)}
-                            className="max-w-full shrink-0 text-left text-[14px] leading-5 font-semibold [overflow-wrap:anywhere] group-hover:text-accent"
+                            className="min-w-0 truncate text-left text-[14px] leading-5 font-semibold group-hover:text-accent"
                           >
                             {skill.name}
                           </button>
-                          {skill.comment && (
-                            <span title={skill.comment} className="min-w-0 truncate text-[11px] font-normal text-faint">
-                              （{skill.comment}）
-                            </span>
-                          )}
                         </h3>
                         <MemberToggle
                           enabled={isMember}
@@ -688,11 +683,13 @@ export function PresetPage({
                       <div
                         role="presentation"
                         onClick={() => setDetail(reference)}
-                        className={`min-w-0 ${layout === "list" ? "cursor-pointer px-2.5 py-2.5" : "cursor-pointer px-3.5 pt-1 pb-3"}`}
+                        className={`min-w-0 ${layout === "list" ? "cursor-pointer px-2.5 py-2.5" : "cursor-pointer px-3.5 pt-1.5 pb-3.5"}`}
                       >
-                        <p className="truncate text-[13px] leading-[19px] text-faint">
-                          {skill.description ?? ""}
-                        </p>
+                        <SkillCardDescription
+                          comment={skill.comment}
+                          description={skill.description}
+                          compact={layout === "list"}
+                        />
                         <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
                           {skill.tags.map((item) => (
                             <TagChip key={item} tag={item} />

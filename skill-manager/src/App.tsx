@@ -569,6 +569,11 @@ export function App() {
       activeKey={activeKey}
       onSelect={(key) => {
         setActiveKey(key);
+        if (key === "library-lobster" || key === "hermes") {
+          setPresetDomain("lobster");
+        } else if (key === "library-code") {
+          setPresetDomain("code");
+        }
         setCount(null);
         setSubtitle(null);
         setTitleOverride(null);
@@ -702,6 +707,7 @@ export function App() {
           onOpenInLibrary={(reference) => {
             setLibraryFocus(reference);
             setActiveKey("library-lobster");
+            setPresetDomain("lobster");
             setCount(null);
             setSubtitle(null);
             setTitleOverride(null);
@@ -734,13 +740,14 @@ export function App() {
           agents={agents}
           onMeta={setAgentMeta}
           onOpenInLibrary={(reference) => {
-            setLibraryFocus(reference);
-            setActiveKey(
+            const targetDomain: Domain =
               reference.startsWith("lobster/") ||
-                (reference.startsWith("shared/") && agentDomain === "lobster")
-                ? "library-lobster"
-                : "library-code",
-            );
+              (reference.startsWith("shared/") && agentDomain === "lobster")
+                ? "lobster"
+                : "code";
+            setLibraryFocus(reference);
+            setActiveKey(targetDomain === "lobster" ? "library-lobster" : "library-code");
+            setPresetDomain(targetDomain);
             setCount(null);
             setSubtitle(null);
             setTitleOverride(null);

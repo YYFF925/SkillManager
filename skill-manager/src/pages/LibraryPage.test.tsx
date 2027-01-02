@@ -263,6 +263,39 @@ it("pins the category rail and only scrolls it when categories overflow", async 
   );
   await screen.findByText("家庭运维");
   expect(container.querySelector(".category-rail")).toBeTruthy();
+  const label = screen.getByText("家庭运维");
+  expect(label.className).toContain("truncate");
+  const catButton = label.closest("button");
+  expect(catButton).toBeTruthy();
+  expect(label.nextElementSibling?.textContent).toBe("1");
+  expect(label.nextElementSibling?.className).toContain("shrink-0");
+});
+
+it("renders skill name alone on row 1 and comment | description in a 2-line summary below", async () => {
+  vi.mocked(listSkills).mockResolvedValue({
+    skills: [
+      { ...summary("very-long-skill-name", "家庭运维"), comment: "中文注释", description: "一段较长的技能简介" },
+      { ...summary("comment-only", "家庭运维"), comment: "仅有注释", description: null },
+      { ...summary("desc-only", "家庭运维"), comment: null, description: "仅有简介" },
+    ],
+    total: 3,
+    tag_candidates: [],
+    categories: ["家庭运维"],
+  });
+  render(<LibraryPage domain="code" os="macos" agents={[]} reloadToken={0} onCount={vi.fn()} />);
+  const heading = (await screen.findByRole("button", { name: "very-long-skill-name" })).closest("h3");
+  expect(heading?.textContent).toBe("very-long-skill-name");
+
+  const both = screen.getByText("中文注释").closest("p");
+  expect(both?.className).toContain("line-clamp-2");
+  expect(both?.textContent).toBe("中文注释|一段较长的技能简介");
+  expect(both?.getAttribute("title")).toBe("中文注释 | 一段较长的技能简介");
+
+  const onlyComment = screen.getByText("仅有注释").closest("p");
+  expect(onlyComment?.textContent).toBe("仅有注释");
+
+  const onlyDesc = screen.getByText("仅有简介").closest("p");
+  expect(onlyDesc?.textContent).toBe("仅有简介");
 });
 
 function agent(key: string, domain: "code" | "lobster", display_name: string): AgentView {

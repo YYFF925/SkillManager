@@ -268,3 +268,35 @@ export function ConfirmDialog({
     </Dialog>
   );
 }
+
+/** 技能卡片两行简介：中文注释前置并用竖线分隔简介正文。 */
+export function SkillCardDescription({
+  comment,
+  description,
+  compact = false,
+}: {
+  comment?: string | null;
+  description?: string | null;
+  compact?: boolean;
+}) {
+  const c = (comment ?? "").trim();
+  const d = (description ?? "").trim();
+  const title = [c, d].filter(Boolean).join(" | ") || undefined;
+  return (
+    <p
+      title={title}
+      className={`line-clamp-2 text-[13px] leading-[20px] text-faint ${
+        compact ? "" : "min-h-[40px]"
+      }`}
+    >
+      {c && (
+        <>
+          <span className="font-medium text-ink-3">{c}</span>
+          {d && <span className="mx-1.5 text-line">|</span>}
+        </>
+      )}
+      {d}
+    </p>
+  );
+}
+

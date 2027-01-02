@@ -172,22 +172,22 @@ function CategoryRailInner({
   }
 
   function rowClass(active: boolean): string {
-    return `group mb-0.5 flex h-[35px] w-full items-center gap-0.5 rounded-md pr-1 text-[14px] ${
+    return `group relative mb-0.5 flex h-[35px] w-full items-center gap-0.5 rounded-md pr-1 text-[14px] ${
       active ? "bg-selected text-ink" : "text-ink-3 hover:bg-hover"
     }`;
   }
 
   return (
-    <aside className="category-rail w-[148px] shrink-0">
+    <aside className="category-rail w-[188px] shrink-0">
       <div className={rowClass(selected === null)}>
         <span className="inline-block w-4 shrink-0" aria-hidden="true" />
         <button
           type="button"
           onClick={() => onSelect(null)}
-          className="flex h-full min-w-0 flex-1 items-center gap-1.5 truncate px-1 text-left"
+          className="flex h-full min-w-0 flex-1 items-center gap-1.5 overflow-hidden px-1 text-left"
         >
-          全部分类
-          <span className="grid h-[18px] min-w-[20px] place-items-center rounded-full bg-subtle px-1.5 text-[11px] text-muted">
+          <span className="min-w-0 truncate">全部分类</span>
+          <span className="grid h-[18px] min-w-[20px] shrink-0 place-items-center rounded-full bg-subtle px-1.5 text-[11px] text-muted">
             {total === null ? "…" : total}
           </span>
         </button>
@@ -197,7 +197,9 @@ function CategoryRailInner({
             title="新建分类"
             aria-label="新建分类"
             onClick={createCategory}
-            className="grid size-5 shrink-0 place-items-center rounded-[5px] text-faint opacity-0 hover:bg-hover hover:text-accent group-hover:opacity-100 group-focus-within:opacity-100"
+            className={`absolute right-1 grid size-5 shrink-0 place-items-center rounded-[5px] text-faint opacity-0 hover:text-accent group-hover:opacity-100 group-focus-within:opacity-100 ${
+              selected === null ? "bg-selected" : "bg-hover"
+            }`}
           >
             <Plus className="size-3.5" strokeWidth={1.75} />
           </button>
@@ -210,10 +212,10 @@ function CategoryRailInner({
           <button
             type="button"
             onClick={() => onSelect(UNCATEGORIZED)}
-            className="flex h-full min-w-0 flex-1 items-center gap-1.5 truncate px-1 text-left"
+            className="flex h-full min-w-0 flex-1 items-center gap-1.5 overflow-hidden px-1 text-left"
           >
-            未分类
-            <span className="grid h-[18px] min-w-[20px] place-items-center rounded-full bg-subtle px-1.5 text-[11px] text-muted">
+            <span className="min-w-0 truncate">未分类</span>
+            <span className="grid h-[18px] min-w-[20px] shrink-0 place-items-center rounded-full bg-subtle px-1.5 text-[11px] text-muted">
               {uncategorizedCount}
             </span>
           </button>
@@ -275,10 +277,10 @@ function CategoryRailInner({
               type="button"
               title={name}
               onClick={() => onSelect(name)}
-              className="min-w-0 flex-1 truncate px-1 text-left"
+              className="flex h-full min-w-0 flex-1 items-center gap-1.5 overflow-hidden px-1 text-left"
             >
-              {name}
-              <span className="ml-1.5 inline-grid h-[18px] min-w-[20px] place-items-center rounded-full bg-subtle px-1.5 text-[11px] text-muted align-middle">
+              <span className="min-w-0 truncate">{name}</span>
+              <span className="grid h-[18px] min-w-[20px] shrink-0 place-items-center rounded-full bg-subtle px-1.5 text-[11px] text-muted">
                 {count}
               </span>
             </button>
@@ -291,7 +293,9 @@ function CategoryRailInner({
                   onSelect(name);
                   beginRename(name, false);
                 }}
-                className="grid size-5 shrink-0 place-items-center rounded-[5px] text-faint opacity-0 hover:bg-hover hover:text-accent group-hover:opacity-100 group-focus-within:opacity-100"
+                className={`absolute right-1 grid size-5 shrink-0 place-items-center rounded-[5px] text-faint opacity-0 hover:text-accent group-hover:opacity-100 group-focus-within:opacity-100 ${
+                  active ? "bg-selected" : "bg-hover"
+                }`}
               >
                 <Pencil className="size-3.5" strokeWidth={1.75} />
               </button>

@@ -74,7 +74,7 @@ import { FilterMenu } from "../components/FilterMenu";
 import { CategoryRail, CATEGORY_UNCATEGORIZED } from "../components/CategoryRail";
 import { toggleTagSelection, pruneSelectedTags, type TagMode } from "../lib/tagFilter";
 import { TaskDialog } from "../components/TaskDialog";
-import { Badge, Button, ConfirmDialog, Dialog, Field, Notice, Segmented } from "../components/ui";
+import { Badge, Button, ConfirmDialog, Dialog, Field, Notice, Segmented, SkillCardDescription } from "../components/ui";
 
 /** 分类栏/标签栏的特殊取值：与 core 的“未分类”“无标签”筛选对应。 */
 const UNCATEGORIZED = CATEGORY_UNCATEGORIZED;
@@ -924,7 +924,7 @@ export function LibraryPage({
           <div
             className={
               layout === "grid"
-                ? "grid grid-cols-2 gap-3 min-[1301px]:grid-cols-3"
+                ? "grid grid-cols-2 gap-3 min-[1301px]:grid-cols-3 min-[1800px]:grid-cols-4"
                 : "grid grid-cols-1 gap-3"
             }
           >
@@ -945,7 +945,7 @@ export function LibraryPage({
               >
                 <div
                   className={`flex items-center gap-2.5 ${
-                    layout === "list" ? "px-3 py-3" : "h-9 px-3.5 pt-2.5"
+                    layout === "list" ? "px-3 py-3" : "min-h-[36px] px-3.5 pt-3"
                   }`}
                 >
                   {multi ? (
@@ -961,20 +961,15 @@ export function LibraryPage({
                       className="size-2 shrink-0 rounded-full bg-accent-light shadow-[0_0_0_3px_rgba(5,150,105,0.05)]"
                     />
                   )}
-                  <h3 className="flex min-w-0 flex-1 items-baseline gap-1.5">
+                  <h3 className="flex min-w-0 flex-1 items-center">
                     <button
                       type="button"
                       title={skill.name}
                       onClick={() => openDetail(reference)}
-                      className="truncate text-[14px] leading-5 font-semibold group-hover:text-accent"
+                      className="min-w-0 truncate text-left text-[14px] leading-5 font-semibold group-hover:text-accent"
                     >
                       {skill.name}
                     </button>
-                    {skill.comment && (
-                      <span className="shrink-0 text-[11px] font-normal text-faint">
-                        （{skill.comment}）
-                      </span>
-                    )}
                   </h3>
                   <button
                     type="button"
@@ -990,11 +985,13 @@ export function LibraryPage({
                 <div
                   role="presentation"
                   onClick={() => openDetail(reference)}
-                  className={`min-w-0 ${layout === "list" ? "cursor-pointer px-2.5 py-2.5" : "cursor-pointer px-3.5 pt-1 pb-3"}`}
+                  className={`min-w-0 ${layout === "list" ? "cursor-pointer px-2.5 py-2.5" : "cursor-pointer px-3.5 pt-1.5 pb-3.5"}`}
                 >
-                  <p className="truncate text-[13px] leading-[19px] text-faint">
-                    {skill.description ?? ""}
-                  </p>
+                  <SkillCardDescription
+                    comment={skill.comment}
+                    description={skill.description}
+                    compact={layout === "list"}
+                  />
                   <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
                     {hasChange && check && (
                       <button

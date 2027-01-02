@@ -231,9 +231,9 @@ export function AppShell({
       </aside>
 
       <main className="flex min-w-0 flex-1 flex-col">
-        {/* 内容宽度按视觉基线限制在约 1440px，保持工具型界面的信息密度。 */}
-        <div className="shrink-0 px-5 pt-4">
-          <header className="mx-auto flex w-full max-w-[1440px] items-start justify-between gap-4 border-b border-line pb-3.5">
+        {/* 铺满可用宽度，保留适度左右留白，避免宽屏网页端两侧大片空白。 */}
+        <div className="shrink-0 px-7 pt-4">
+          <header className="flex w-full items-start justify-between gap-4 border-b border-line pb-3.5">
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h1 className="text-[17px] font-semibold">{title}</h1>
@@ -252,8 +252,8 @@ export function AppShell({
             )}
           </header>
         </div>
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-5 pt-6 pb-6">
-          <div className="mx-auto flex h-full min-h-0 w-full max-w-[1440px] flex-col overflow-hidden">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-7 pt-6 pb-6">
+          <div className="flex h-full min-h-0 w-full flex-col overflow-hidden">
             {children}
           </div>
         </div>
